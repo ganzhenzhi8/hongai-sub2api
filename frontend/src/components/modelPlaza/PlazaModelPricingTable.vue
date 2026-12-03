@@ -24,7 +24,7 @@
           <th colspan="3" class="pz-bg pt-2 text-center">
             <div class="pz-title border-b pb-2 font-semibold">
               {{ t('modelPlaza.table.paidPrice') }}
-              <span class="pz-unit ml-1 normal-case font-normal">{{ t('modelPlaza.table.unitPerMillion') }}</span>
+              <span class="pz-unit ml-1 normal-case font-normal">{{ unitPerMillionLabel }}</span>
             </div>
           </th>
           <th
@@ -33,7 +33,7 @@
           >
             <div class="border-b border-gray-200 pb-2 text-gray-400 dark:border-dark-600 dark:text-dark-500">
               {{ t('modelPlaza.table.officialPrice') }}
-              <span class="ml-1 normal-case font-normal text-gray-400 dark:text-dark-500">{{ t('modelPlaza.table.unitPerMillion') }}</span>
+              <span class="ml-1 normal-case font-normal text-gray-400 dark:text-dark-500">{{ unitPerMillionLabel }}</span>
             </div>
           </th>
           <th
@@ -58,7 +58,7 @@
       </thead>
       <tbody>
         <tr
-          v-for="{ model: m, period, key } in rows"
+          v-for="{ model: m, period, key, officialFactor } in rows"
           :key="key"
           class="border-b border-gray-100 transition-colors last:border-b-0 hover:bg-gray-50/70 dark:border-dark-800 dark:hover:bg-dark-800/50"
         >
@@ -66,7 +66,9 @@
           <td class="border-r border-gray-100 py-2.5 pl-5 pr-4 align-middle dark:border-dark-700/60">
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="inline-flex min-w-0 items-center gap-1">
-                <span class="min-w-0 break-words font-medium text-gray-900 dark:text-white">{{ m.name }}</span>
+                <span class="min-w-0 break-words font-medium text-gray-900 dark:text-white">{{ m.name }}{{
+                  m.hongai_deepseek_peak ? (period ? ' · 高峰' : ' · 低谷') : ''
+                }}</span>
                 <button
                   type="button"
                   class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-dark-300 dark:hover:bg-dark-700 dark:hover:text-primary-400"
@@ -236,10 +238,12 @@
                 class="whitespace-nowrap leading-5"
               >
                 <span class="mr-1 font-sans text-gray-400 dark:text-dark-500" :title="t('modelPlaza.table.tierHint')">{{ tierLabel(iv) }}</span>
-                {{ official(iv.input_price) }}
+                {{ official(iv.input_price, officialFactor) }}
               </div>
             </template>
-            <template v-else>{{ official(m.official_pricing?.input_price) }}</template>
+            <template v-else>{{
+              m.hongai_official_request_price ?? official(m.official_pricing?.input_price, officialFactor)
+            }}</template>
           </td>
           <td class="px-3 py-2.5 align-middle font-mono text-xs text-gray-500 dark:text-dark-400">
             <template v-if="officialIntervals(m).length">
@@ -249,13 +253,16 @@
                 class="whitespace-nowrap leading-5"
                 :title="t('modelPlaza.table.tierHint')"
               >
-                {{ official(iv.output_price) }}
+                {{ official(iv.output_price, officialFactor) }}
               </div>
             </template>
-            <template v-else>{{ official(m.official_pricing?.output_price) }}</template>
+            <template v-else>{{ official(m.official_pricing?.output_price, officialFactor) }}</template>
           </td>
           <td class="px-3 py-2.5 align-middle">
-            <template v-if="hasTierCachePricing(officialIntervals(m))">
+            <span v-if="m.hongai_official_cache_label" class="font-mono text-xs text-gray-500">{{
+              m.hongai_official_cache_label
+            }}</span>
+            <template v-else-if="hasTierCachePricing(officialIntervals(m))">
               <div
                 v-for="(iv, idx) in officialIntervals(m)"
                 :key="idx"
@@ -264,7 +271,7 @@
               >
                 <template v-if="iv.cache_write_price != null || iv.cache_write_1h_price != null || iv.cache_write_12h_price != null || iv.cache_read_price != null">
                   <span class="font-sans text-gray-400 dark:text-dark-500">{{ t('modelPlaza.table.cacheWriteShort') }}</span>
-                  {{ official(iv.cache_write_price) }}
+                  {{ official(iv.cache_write_price, officialFactor) }}
                   <template v-if="iv.cache_write_1h_price != null"
                     ><span class="font-sans text-gray-400 dark:text-dark-500"> (1h </span>{{ official(iv.cache_write_1h_price)
                     }}<span class="font-sans text-gray-400 dark:text-dark-500">)</span></template
@@ -273,7 +280,7 @@
                     }}<span class="font-sans text-gray-400 dark:text-dark-500">)</span></template
                   >
                   <span class="ml-1 font-sans text-gray-400 dark:text-dark-500">{{ t('modelPlaza.table.cacheReadShort') }}</span>
-                  {{ official(iv.cache_read_price) }}
+                  {{ official(iv.cache_read_price, officialFactor) }}
                 </template>
                 <span v-else class="text-gray-400 dark:text-dark-500">-</span>
               </div>
@@ -284,7 +291,7 @@
             >
               <div>
                 <span class="mr-1 font-sans font-normal text-gray-400 dark:text-dark-500">{{ t('modelPlaza.table.cacheWrite') }}</span>
-                {{ official(m.official_pricing.cache_write_price)
+                {{ official(m.official_pricing.cache_write_price, officialFactor)
                 }}<template v-if="m.official_pricing.cache_write_1h_price != null"
                   ><span class="font-sans text-gray-400 dark:text-dark-500"> (1h </span>{{ official(m.official_pricing.cache_write_1h_price)
                   }}<span class="font-sans text-gray-400 dark:text-dark-500">)</span></template
@@ -295,7 +302,7 @@
               </div>
               <div>
                 <span class="mr-1 font-sans font-normal text-gray-400 dark:text-dark-500">{{ t('modelPlaza.table.cacheRead') }}</span>
-                {{ official(m.official_pricing.cache_read_price) }}
+                {{ official(m.official_pricing.cache_read_price, officialFactor) }}
               </div>
             </div>
             <span v-else class="text-gray-400 dark:text-dark-500">-</span>
@@ -381,6 +388,17 @@ const props = defineProps<{
 const { t } = useI18n()
 const { copyToClipboard } = useClipboard()
 
+/** hongai 人民币分组（模型带 hongai_display_currency）：单位和金额符号都换成 ¥。 */
+const isCnyDisplay = computed(() => props.models.some((m) => m.hongai_display_currency === 'CNY'))
+const unitPerMillionLabel = computed(() =>
+  isCnyDisplay.value ? '¥ / 百万 Token' : t('modelPlaza.table.unitPerMillion')
+)
+
+function formatPrice(value: number, scale: number): string {
+  const text = formatScaled(value, scale, MIN_DECIMALS)
+  return isCnyDisplay.value ? text.replace('$', '¥') : text
+}
+
 /** 实付分区只从平台拿一个主色,浅底/标题/下划线全部由 scoped CSS 用 color-mix 派生。 */
 const accentStyle = computed(() => ({ '--plaza-accent': platformAccentColor(props.platform ?? '') }))
 
@@ -429,14 +447,17 @@ interface PlazaRow {
   model: PlazaModel
   period: PlazaTimePricingPeriod | null
   key: string
+  /** 官方价乘数：DeepSeek 峰谷价的高峰行随时段倍率一起乘，其余为 1。 */
+  officialFactor: number
 }
 
 const rows = computed<PlazaRow[]>(() =>
   sortedModels.value.flatMap((m) => {
-    const base: PlazaRow = { model: m, period: null, key: `${m.platform}:${m.name}` }
+    const base: PlazaRow = { model: m, period: null, key: `${m.platform}:${m.name}`, officialFactor: 1 }
     const periodRows = timePeriods(m).map<PlazaRow>((p, idx) => ({
       model: m,
       period: p,
+      officialFactor: m.hongai_deepseek_peak ? p.multiplier : 1,
       key: `${m.platform}:${m.name}:${idx}`
     }))
     return [base, ...periodRows]
@@ -452,7 +473,7 @@ function periodRate(period: PlazaTimePricingPeriod): number {
 function paidPerMillion(value: number | null | undefined, period: PlazaTimePricingPeriod | null = null): string {
   if (value == null) return '-'
   const rate = period ? periodRate(period) : effectiveRate.value
-  return formatScaled(value * rate, PER_MILLION, MIN_DECIMALS)
+  return formatPrice(value * rate, PER_MILLION)
 }
 
 /** 图片和视频分别使用对应的独立倍率开关。 */
@@ -474,13 +495,13 @@ function requestRate(m: PlazaModel): number {
 /** 非 token 单价乘该行生效倍率，不换算为每百万 token。 */
 function paidRequestPrice(m: PlazaModel, value: number | null | undefined): string {
   if (value == null) return '-'
-  return formatScaled(value * requestRate(m), 1, MIN_DECIMALS)
+  return formatPrice(value * requestRate(m), 1)
 }
 
-/** 官方参考价不乘倍率。 */
-function official(value: number | null | undefined): string {
+/** 官方参考价不乘分组倍率；factor 只用于 DeepSeek 峰谷价的高峰行。 */
+function official(value: number | null | undefined, factor = 1): string {
   if (value == null) return '-'
-  return formatScaled(value, PER_MILLION, MIN_DECIMALS)
+  return formatPrice(value * factor, PER_MILLION)
 }
 
 /** 非 token 计费的单位后缀:按图片 → “/ 张”,按次 → “/ 次”。 */
@@ -500,7 +521,16 @@ function hasOfficialCache(o: NonNullable<PlazaModel['official_pricing']>): boole
 
 /** 分时倍率时段(后端只给出倍率 ≠ 1 的时段,已升序)。 */
 function timePeriods(m: PlazaModel): PlazaTimePricingPeriod[] {
-  return m.time_pricing?.periods ?? []
+  const periods = m.time_pricing?.periods ?? []
+  if (!m.hongai_deepseek_peak) return periods
+  // DeepSeek 峰谷价：同倍率的多个时段合并成一行「高峰」。
+  const byMultiplier = new Map<number, PlazaTimePricingPeriod>()
+  for (const p of periods) {
+    const merged = byMultiplier.get(p.multiplier)
+    if (merged) merged.windows?.push(p)
+    else byMultiplier.set(p.multiplier, { ...p, windows: [p] })
+  }
+  return [...byMultiplier.values()]
 }
 
 /**
@@ -521,10 +551,10 @@ function timePricingRowHint(m: PlazaModel): string {
   return hint
 }
 
-/** “00:30–08:30”;整分钟的 HH:mm:ss 省略秒。 */
+/** “00:30–08:30”;整分钟的 HH:mm:ss 省略秒;合并的多个时段用顿号连接。 */
 function formatTimeWindow(p: PlazaTimePricingPeriod): string {
   const clock = (v: string) => v.replace(/^(\d{2}:\d{2}):00$/, '$1')
-  return `${clock(p.start_time)}–${clock(p.end_time)}`
+  return (p.windows ?? [p]).map((w) => `${clock(w.start_time)}–${clock(w.end_time)}`).join('、')
 }
 
 /** 上下文档位按下限升序展示(后端已升序,此处兜底)。 */

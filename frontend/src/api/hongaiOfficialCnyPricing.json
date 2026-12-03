@@ -1,0 +1,468 @@
+{
+  "standard": {
+    "glm-5.1": {
+      "rows": [
+        {
+          "label": "输入<32K",
+          "input": 6,
+          "output": 24,
+          "read": 1.3,
+          "write": null,
+          "write1h": null
+        },
+        {
+          "label": "输入≥32K",
+          "input": 8,
+          "output": 28,
+          "read": 2,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "glm-5.2": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 8,
+          "output": 28,
+          "read": 2,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "glm-5.3": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 8,
+          "output": 28,
+          "read": 2,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "glm-5.3-flash": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 0.8,
+          "output": 2.8,
+          "read": 0.23,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "kimi-k2.6": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 6.5,
+          "output": 27,
+          "read": 1.1,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "kimi-k2.7-code": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 6.5,
+          "output": 27,
+          "read": 1.3,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "kimi-k3": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 20,
+          "output": 100,
+          "read": 2,
+          "write": 20,
+          "write1h": 40
+        }
+      ]
+    },
+    "kimi-k3.1-pro": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 13,
+          "output": 68,
+          "read": 1.3,
+          "write": 13,
+          "write1h": 26
+        }
+      ]
+    },
+    "kimi-k3-1": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 13,
+          "output": 68,
+          "read": 1.3,
+          "write": 13,
+          "write1h": 26
+        }
+      ]
+    },
+    "hy3": {
+      "rows": [
+        {
+          "label": "广州目录",
+          "input": 1,
+          "output": 4,
+          "read": 0.25,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "hy4": {
+      "rows": [
+        {
+          "label": "目录",
+          "input": 6,
+          "output": 18,
+          "read": 0.3,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "minimax-m3": {
+      "rows": [
+        {
+          "label": "输入≤512K",
+          "input": 2.1,
+          "output": 8.4,
+          "read": 0.42,
+          "write": null,
+          "write1h": null
+        },
+        {
+          "label": "输入>512K",
+          "input": 4.2,
+          "output": 16.8,
+          "read": 0.84,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "deepseek-v4.1-flash": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 2,
+          "output": 8,
+          "read": 0.04,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "deepseek-v4-flash": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 2,
+          "output": 8,
+          "read": 0.04,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "deepseek-v4-pro": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 9,
+          "output": 27,
+          "read": 0.3,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "deepseek-v4-pro-0813": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 9,
+          "output": 27,
+          "read": 0.3,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "deepseek-v4-falsh-0731": {
+      "rows": []
+    },
+    "deepseek-flash-vision-exp": {
+      "rows": []
+    },
+    "mimo-v2.5": {
+      "rows": []
+    },
+    "mimo-v2.5-pro": {
+      "rows": []
+    },
+    "qwen3.7-max": {
+      "rows": [
+        {
+          "label": "北京/全球",
+          "input": 12,
+          "output": 36,
+          "read": "显式 ¥1.20 / 隐式 ¥2.40",
+          "write": 15,
+          "write1h": null
+        }
+      ]
+    },
+    "qwen3.8-max": {
+      "rows": [
+        {
+          "label": "北京/全球",
+          "input": 12,
+          "output": 36,
+          "read": "显式 ¥1.00 / 隐式 ¥1.50",
+          "write": 15,
+          "write1h": null
+        }
+      ]
+    },
+    "qwen3.8-flash": {
+      "rows": [
+        {
+          "label": "北京/全球",
+          "input": 0.8,
+          "output": 2.7,
+          "read": 0.1,
+          "write": 1.25,
+          "write1h": null
+        }
+      ]
+    },
+    "qwen3.7-flash": {
+      "rows": [
+        {
+          "label": "输入≤32K",
+          "input": 0.2,
+          "output": 0.8,
+          "read": "显式 ¥0.02 / 隐式 ¥0.04",
+          "write": 0.25,
+          "write1h": null
+        },
+        {
+          "label": "32K<输入≤256K",
+          "input": 0.6,
+          "output": 2.4,
+          "read": "显式 ¥0.06 / 隐式 ¥0.12",
+          "write": 0.75,
+          "write1h": null
+        },
+        {
+          "label": "256K<输入≤1M",
+          "input": 1.2,
+          "output": 4.8,
+          "read": "显式 ¥0.12 / 隐式 ¥0.24",
+          "write": 1.5,
+          "write1h": null
+        }
+      ]
+    }
+  },
+  "group66": {
+    "deepseek-v4-pro": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 9,
+          "output": 27,
+          "read": 0.3,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "deepseek-v4.1-flash": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 2,
+          "output": 8,
+          "read": 0.04,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "glm-5.1": {
+      "rows": [
+        {
+          "label": "输入<32K",
+          "input": 6,
+          "output": 24,
+          "read": 1.3,
+          "write": null,
+          "write1h": null
+        },
+        {
+          "label": "输入≥32K",
+          "input": 8,
+          "output": 28,
+          "read": 2,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "glm-5.2": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 8,
+          "output": 28,
+          "read": 2,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "glm-5.3": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 8,
+          "output": 28,
+          "read": 2,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "glm-5.3-flash": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 0.8,
+          "output": 2.8,
+          "read": 0.23,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "hy3": {
+      "rows": [
+        {
+          "label": "广州目录",
+          "input": 1,
+          "output": 4,
+          "read": 0.25,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "kimi-k2.6": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 6.5,
+          "output": 27,
+          "read": 1.1,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "kimi-k3-1": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 13,
+          "output": 68,
+          "read": 1.3,
+          "write": 13,
+          "write1h": 26
+        }
+      ]
+    },
+    "kimi-k3.1-pro": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 13,
+          "output": 68,
+          "read": 1.3,
+          "write": 13,
+          "write1h": 26
+        }
+      ]
+    },
+    "minimax-m3": {
+      "rows": [
+        {
+          "label": "输入≤512K",
+          "input": 2.1,
+          "output": 8.4,
+          "read": 0.42,
+          "write": null,
+          "write1h": null
+        },
+        {
+          "label": "输入>512K",
+          "input": 4.2,
+          "output": 16.8,
+          "read": 0.84,
+          "write": null,
+          "write1h": null
+        }
+      ]
+    },
+    "kimi-k2.8-preview": {
+      "rows": [
+        {
+          "label": "广州目录",
+          "input": 6.5,
+          "output": 27,
+          "read": 1.7
+        }
+      ]
+    },
+    "mimo-v2.6-pro": {
+      "rows": [
+        {
+          "label": "国内标准",
+          "input": 3,
+          "output": 6,
+          "read": 0.025
+        }
+      ]
+    },
+    "minimax-m3.1-flash": {
+      "rows": [
+        {
+          "label": "标准",
+          "input": 1,
+          "output": 4,
+          "read": 0.1
+        }
+      ]
+    }
+  }
+}
