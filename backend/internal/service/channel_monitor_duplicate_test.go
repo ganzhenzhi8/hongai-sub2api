@@ -114,6 +114,7 @@ func TestDuplicateChannelMonitorCopiesConfigurationAndResetsRuntimeState(t *test
 	source := &ChannelMonitor{
 		ID:               42,
 		Name:             "primary",
+		AdminOnly:        true,
 		Provider:         MonitorProviderOpenAI,
 		APIMode:          MonitorAPIModeResponses,
 		Endpoint:         "https://api.example.com",
@@ -160,6 +161,7 @@ func TestDuplicateChannelMonitorCopiesConfigurationAndResetsRuntimeState(t *test
 	require.Equal(t, source.BodyOverrideMode, duplicate.BodyOverrideMode)
 	require.Equal(t, source.BodyOverride, duplicate.BodyOverride)
 	require.False(t, duplicate.Enabled)
+	require.True(t, duplicate.AdminOnly)
 	require.Nil(t, duplicate.LastCheckedAt)
 	require.Equal(t, int64(77), duplicate.CreatedBy)
 	require.False(t, duplicate.APIKeyDecryptFailed)

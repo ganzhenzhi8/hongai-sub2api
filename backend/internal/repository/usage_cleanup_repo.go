@@ -16,12 +16,15 @@ import (
 )
 
 type usageCleanupRepository struct {
-	client *dbent.Client
-	sql    sqlExecutor
+	client           *dbent.Client
+	sql              sqlExecutor
+	archiveAnalytics bool
 }
 
 func NewUsageCleanupRepository(client *dbent.Client, sqlDB *sql.DB) service.UsageCleanupRepository {
-	return newUsageCleanupRepositoryWithSQL(client, sqlDB)
+	repo := newUsageCleanupRepositoryWithSQL(client, sqlDB)
+	repo.archiveAnalytics = usageArchiveAnalyticsEnabled()
+	return repo
 }
 
 func newUsageCleanupRepositoryWithSQL(client *dbent.Client, sqlq sqlExecutor) *usageCleanupRepository {
@@ -31,6 +34,9 @@ func newUsageCleanupRepositoryWithSQL(client *dbent.Client, sqlq sqlExecutor) *u
 func (r *usageCleanupRepository) CreateTask(ctx context.Context, task *service.UsageCleanupTask) error {
 	if task == nil {
 		return nil
+	}
+	if r.archiveAnalytics {
+		return fmt.Errorf("用量明细已启用归档保留，请通过归档任务清理")
 	}
 	if r.client != nil {
 		return r.createTaskWithEnt(ctx, task)
@@ -283,6 +289,9 @@ func (r *usageCleanupRepository) MarkTaskFailed(ctx context.Context, taskID int6
 }
 
 func (r *usageCleanupRepository) DeleteUsageLogsBatch(ctx context.Context, filters service.UsageCleanupFilters, limit int) (int64, error) {
+	if r.archiveAnalytics {
+		return 0, fmt.Errorf("用量明细已启用归档保留，请通过归档任务清理")
+	}
 	if filters.StartTime.IsZero() || filters.EndTime.IsZero() {
 		return 0, fmt.Errorf("cleanup filters missing time range")
 	}
@@ -291,9 +300,7 @@ func (r *usageCleanupRepository) DeleteUsageLogsBatch(ctx context.Context, filte
 		return 0, fmt.Errorf("cleanup filters missing time range")
 	}
 	args = append(args, limit)
-	if db, ok := r.sql.(*sql.DB); ok {
-		return r.deleteUsageLogsBatchWithRollupInvalidation(ctx, db, whereClause, args)
-	}
+	// usage_logs 的行级触发器按被删记录的日期使分组日桶失效。
 	query := fmt.Sprintf(`
 		WITH target AS (
 			SELECT id
@@ -318,68 +325,6 @@ func (r *usageCleanupRepository) DeleteUsageLogsBatch(ctx context.Context, filte
 		deleted++
 	}
 	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-	return deleted, nil
-}
-
-func (r *usageCleanupRepository) deleteUsageLogsBatchWithRollupInvalidation(ctx context.Context, db *sql.DB, whereClause string, args []any) (int64, error) {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	rollback := func(err error) (int64, error) {
-		_ = tx.Rollback()
-		return 0, err
-	}
-
-	if err := lockGroupUsageRollupState(ctx, tx); err != nil {
-		return rollback(err)
-	}
-	query := fmt.Sprintf(`
-		WITH target AS (
-			SELECT id
-			FROM usage_logs
-			WHERE %s
-			ORDER BY created_at ASC, id ASC
-			LIMIT $%d
-		)
-		DELETE FROM usage_logs
-		WHERE id IN (SELECT id FROM target)
-		RETURNING created_at
-	`, whereClause, len(args))
-	rows, err := tx.QueryContext(ctx, query, args...)
-	if err != nil {
-		return rollback(err)
-	}
-
-	var deleted int64
-	var earliestDeletedAt time.Time
-	for rows.Next() {
-		var deletedAt time.Time
-		if err := rows.Scan(&deletedAt); err != nil {
-			_ = rows.Close()
-			return rollback(err)
-		}
-		deleted++
-		if earliestDeletedAt.IsZero() || deletedAt.Before(earliestDeletedAt) {
-			earliestDeletedAt = deletedAt
-		}
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return rollback(err)
-	}
-	if err := rows.Close(); err != nil {
-		return rollback(err)
-	}
-
-	if deleted > 0 {
-		if err := invalidateGroupUsageRollupsAt(ctx, tx, earliestDeletedAt); err != nil {
-			return rollback(err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
 	return deleted, nil

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/rolling"
 )
 
 const (
@@ -29,9 +30,10 @@ type dbPoolSettings struct {
 }
 
 func clampDBPoolSettings(cfg *config.Config) dbPoolSettings {
+	open, idle := rolling.PoolLimits(cfg.Database.MaxOpenConns, cfg.Database.MaxIdleConns)
 	return dbPoolSettings{
-		MaxOpenConns:    cfg.Database.MaxOpenConns,
-		MaxIdleConns:    cfg.Database.MaxIdleConns,
+		MaxOpenConns:    open,
+		MaxIdleConns:    idle,
 		ConnMaxLifetime: clampDBPoolDuration("database.conn_max_lifetime_minutes", cfg.Database.ConnMaxLifetimeMinutes, defaultConnMaxLifetime),
 		ConnMaxIdleTime: clampDBPoolDuration("database.conn_max_idle_time_minutes", cfg.Database.ConnMaxIdleTimeMinutes, defaultConnMaxIdleTime),
 	}

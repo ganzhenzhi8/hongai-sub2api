@@ -4,11 +4,34 @@ package service
 
 import (
 	"context"
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func TestChannelMonitorRunnerAdminProbeSurvivesPublicDisabledV2(t *testing.T) {
+	svc := &stubMonitorSvc{runCalled: make(chan int64, 4)}
+	settings := NewSettingService(&settingPublicRepoStub{values: map[string]string{SettingKeyChannelMonitorEnabled: "false", SettingKeyChannelMonitorMode: ChannelMonitorModeV2}}, &config.Config{})
+	r := newChannelMonitorRunner(svc, settings)
+	r.Start()
+	defer r.Stop()
+	r.Schedule(&ChannelMonitor{ID: 1, Enabled: true, IntervalSeconds: 60})
+	r.Schedule(&ChannelMonitor{ID: 2, AdminOnly: true, Enabled: true, IntervalSeconds: 60})
+	select {
+	case id := <-svc.runCalled:
+		if id != 2 {
+			t.Fatalf("public probe must not run, id=%d", id)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("admin probe was incorrectly gated by public runtime")
+	}
+	time.Sleep(20 * time.Millisecond)
+	if svc.runCount.Load() != 1 {
+		t.Fatal("public disabled probe ran")
+	}
+}
 
 // stubMonitorSvc 实现 monitorRunnerSvc，用于隔离 runner 与真实 service/repo。
 type stubMonitorSvc struct {

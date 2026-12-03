@@ -57,8 +57,8 @@ type ChannelMonitorV2Aggregator struct {
 	backfillAt       time.Time
 	backfillChunk    time.Duration
 	backfillFailures int
-	// nextWaitFloor is applied after runOnce when failures require backoff.
-	nextWaitFloor time.Duration
+	// Historical retries never delay the recent aggregation loop.
+	nextBackfillAt time.Time
 	// cursorLoaded is true after the first successful watermark read (or init).
 	cursorLoaded bool
 	// hasAggregated is true once any recompute in this process (or durable data) exists.
@@ -157,40 +157,70 @@ func (s *ChannelMonitorV2Aggregator) loop() {
 			}
 			continue
 		}
-		if cfg, err := s.repo.GetConfig(ctx); err == nil {
-			if !cfg.Enabled {
-				cancel()
-				if !s.wait(interval) {
-					return
-				}
-				continue
+		if cadence, allowed := s.collectionCadence(ctx); allowed {
+			interval = cadence
+		} else {
+			cancel()
+			if !s.wait(interval) {
+				return
 			}
-			if cfg.RefreshIntervalSeconds > 0 {
-				interval = time.Duration(cfg.RefreshIntervalSeconds) * time.Second
-			}
+			continue
 		}
 		cancel()
+		started := time.Now()
 		s.runOnce()
-		// Hard gate: never compress bootstrap to multi-Hz ticks. Soft gate: on
-		// repeated failures raise the wait floor (exponential backoff).
-		s.mu.Lock()
-		floor := s.nextWaitFloor
-		s.mu.Unlock()
-		if floor > interval {
-			interval = floor
+		// Keep start-to-start cadence rather than adding runtime to every tick.
+		remaining := interval - time.Since(started)
+		if remaining < time.Second {
+			remaining = time.Second
 		}
-		if !s.wait(interval) {
+		if !s.wait(remaining) {
 			return
 		}
 	}
 }
 
+// Collect facts once, at the faster enabled view's cadence. A disabled or
+// unavailable public view must not block the independent private view.
+func (s *ChannelMonitorV2Aggregator) collectionCadence(ctx context.Context) (time.Duration, bool) {
+	interval := time.Duration(0)
+	for _, admin := range []bool{false, true} {
+		if !admin && (s.settings == nil || !s.settings.GetChannelMonitorRuntime(ctx).Enabled) {
+			continue
+		}
+		configCtx := ctx
+		if admin {
+			configCtx = WithAdminMonitorScope(ctx)
+		}
+		cfg, err := s.repo.GetConfig(configCtx)
+		if err != nil || cfg == nil || !cfg.Enabled {
+			continue
+		}
+		cadence := time.Duration(cfg.RefreshIntervalSeconds) * time.Second
+		if cadence != time.Minute && cadence != 5*time.Minute {
+			cadence = time.Minute
+		}
+		if interval == 0 || cadence < interval {
+			interval = cadence
+		}
+	}
+	return interval, interval > 0
+}
+
 func (s *ChannelMonitorV2Aggregator) passiveAggregationAllowed(ctx context.Context) bool {
 	if s == nil || s.settings == nil {
-		// Fail closed without settings: do not aggregate under ambiguous mode.
+		// Fail closed without settings.
 		return false
 	}
-	return s.settings.GetChannelMonitorRuntime(ctx).PassiveAggregationAllowed()
+	// Admin V2 metrics can run alongside V1 probes; config.Enabled is checked in loop.
+	if s.settings.GetChannelMonitorRuntime(ctx).Enabled {
+		return true
+	}
+	if s.repo != nil {
+		cfg, err := s.repo.GetConfig(WithAdminMonitorScope(ctx))
+		return err == nil && cfg != nil && cfg.Enabled
+	}
+	return false
 }
 
 func (s *ChannelMonitorV2Aggregator) wait(interval time.Duration) bool {
@@ -230,7 +260,10 @@ func (s *ChannelMonitorV2Aggregator) runOnce() {
 		defer release()
 	}
 
-	now := time.Now().UTC().Truncate(time.Minute)
+	s.aggregateWindows(ctx, time.Now().UTC().Truncate(time.Minute))
+}
+
+func (s *ChannelMonitorV2Aggregator) aggregateWindows(ctx context.Context, now time.Time) {
 	if err := s.ensureCursor(ctx, now); err != nil {
 		logger.LegacyPrintf("service.channel_monitor_v2", "[ChannelMonitorV2] load watermark failed: %v", err)
 		return
@@ -239,15 +272,19 @@ func (s *ChannelMonitorV2Aggregator) runOnce() {
 	s.mu.Lock()
 	cursor := s.backfillAt
 	hasData := s.hasAggregated
+	nextBackfillAt := s.nextBackfillAt
 	s.mu.Unlock()
 
 	// Phase 1 (first upgrade / empty): seed the default 90m UI window quickly.
 	if !hasData || cursor.IsZero() {
+		if now.Before(nextBackfillAt) {
+			return
+		}
 		start := now.Add(-channelMonitorV2BootstrapFirst)
 		started := time.Now()
 		if err := s.repo.RecomputeRange(ctx, start, now); err != nil {
 			logger.LegacyPrintf("service.channel_monitor_v2", "[ChannelMonitorV2] bootstrap recent aggregation failed: %v", err)
-			s.recordBackfillFailure(now, cursor)
+			s.recordBackfillFailure(time.Now().UTC(), cursor)
 			return
 		}
 		s.recordBackfillSuccess(start, time.Since(started), now)
@@ -257,6 +294,9 @@ func (s *ChannelMonitorV2Aggregator) runOnce() {
 	// Always refresh the trailing overlap so late usage/error writes land in 1m facts.
 	if err := s.repo.RecomputeRange(ctx, now.Add(-channelMonitorV2RecentOverlap), now); err != nil {
 		logger.LegacyPrintf("service.channel_monitor_v2", "[ChannelMonitorV2] overlap aggregation failed: %v", err)
+		return
+	}
+	if now.Before(nextBackfillAt) || ctx.Err() != nil {
 		return
 	}
 
@@ -298,7 +338,7 @@ func (s *ChannelMonitorV2Aggregator) runOnce() {
 	started := time.Now()
 	if err := s.repo.RecomputeRange(ctx, start, end); err != nil {
 		logger.LegacyPrintf("service.channel_monitor_v2", "[ChannelMonitorV2] backfill failed %s..%s: %v", start, end, err)
-		s.recordBackfillFailure(now, end)
+		s.recordBackfillFailure(time.Now().UTC(), end)
 		return
 	}
 	s.recordBackfillSuccess(start, time.Since(started), now)
@@ -324,7 +364,7 @@ func (s *ChannelMonitorV2Aggregator) recordBackfillSuccess(coveredFrom time.Time
 	s.backfillAt = coveredFrom
 	s.hasAggregated = true
 	s.backfillFailures = 0
-	s.nextWaitFloor = 0
+	s.nextBackfillAt = time.Time{}
 	maxChunk := channelMonitorV2MaxChunkForDepth(now, coveredFrom)
 	// Grow slowly only when the recompute was clearly cheap.
 	if elapsed > 0 && elapsed < channelMonitorV2GrowChunkUnder {
@@ -367,15 +407,16 @@ func (s *ChannelMonitorV2Aggregator) recordBackfillFailure(now, end time.Time) {
 	if s.backfillChunk > maxChunk {
 		s.backfillChunk = maxChunk
 	}
-	// Exponential backoff on wait floor: 1m, 2m, 4m… capped at 10m.
-	floor := time.Minute << uint(s.backfillFailures-1)
+	// Back off history only; cap the exponent before shifting to avoid overflow.
+	exponent := min(s.backfillFailures-1, 4)
+	floor := time.Minute << uint(exponent)
 	if floor > channelMonitorV2MaxBackoff {
 		floor = channelMonitorV2MaxBackoff
 	}
 	if floor < time.Minute {
 		floor = time.Minute
 	}
-	s.nextWaitFloor = floor
+	s.nextBackfillAt = now.Add(floor)
 }
 
 // ensureCursor restores durable backfill_cursor after process restart so progress

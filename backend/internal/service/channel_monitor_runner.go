@@ -67,11 +67,12 @@ type ChannelMonitorRunner struct {
 
 // scheduledMonitor 单个监控的运行时上下文。
 type scheduledMonitor struct {
-	id       int64
-	name     string
-	interval time.Duration
-	jitter   time.Duration // 每轮 ± [0, jitter] 的均匀随机偏移；0 = 固定间隔
-	cancel   context.CancelFunc
+	id        int64
+	name      string
+	adminOnly bool
+	interval  time.Duration
+	jitter    time.Duration // 每轮 ± [0, jitter] 的均匀随机偏移；0 = 固定间隔
+	cancel    context.CancelFunc
 }
 
 // nextDelay 计算下一次触发的等待时长：interval ± [0, jitter] 的均匀随机偏移。
@@ -124,6 +125,10 @@ func (r *ChannelMonitorRunner) Start() {
 		return
 	}
 	r.started = true
+	if r.settingService != nil {
+		r.wg.Add(1)
+		go r.runDispatchRecovery()
+	}
 	r.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), monitorStartupLoadTimeout)
@@ -137,6 +142,22 @@ func (r *ChannelMonitorRunner) Start() {
 		r.Schedule(m)
 	}
 	slog.Info("channel_monitor: runner started", "scheduled_tasks", len(enabled))
+}
+
+func (r *ChannelMonitorRunner) runDispatchRecovery() {
+	defer r.wg.Done()
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.parentCtx.Done():
+			return
+		case <-ticker.C:
+			ctx, cancel := context.WithTimeout(r.parentCtx, 50*time.Second)
+			r.settingService.runAccountDispatchRecovery(ctx)
+			cancel()
+		}
+	}
 }
 
 // Schedule 为指定监控创建（或重置）独立定时任务。
@@ -184,11 +205,12 @@ func (r *ChannelMonitorRunner) Schedule(m *ChannelMonitor) {
 	}
 	ctx, cancel := context.WithCancel(r.parentCtx)
 	task := &scheduledMonitor{
-		id:       m.ID,
-		name:     m.Name,
-		interval: interval,
-		jitter:   jitter,
-		cancel:   cancel,
+		id:        m.ID,
+		name:      m.Name,
+		adminOnly: m.AdminOnly,
+		interval:  interval,
+		jitter:    jitter,
+		cancel:    cancel,
 	}
 	r.tasks[m.ID] = task
 	r.wg.Add(1)
@@ -257,7 +279,7 @@ func (r *ChannelMonitorRunner) runScheduled(ctx context.Context, task *scheduled
 // fire 提交一次检测到 worker 池。功能开关关闭时跳过本次（不取消任务，
 // 重新启用时立即恢复）；池满或重复在飞时也跳过。
 func (r *ChannelMonitorRunner) fire(ctx context.Context, task *scheduledMonitor) {
-	if r.settingService != nil {
+	if r.settingService != nil && !task.adminOnly {
 		rt := r.settingService.GetChannelMonitorRuntime(ctx)
 		if !rt.ActiveProbesAllowed() {
 			return

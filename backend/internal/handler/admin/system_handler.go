@@ -10,6 +10,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/sysutil"
+	"github.com/Wei-Shaw/sub2api/internal/rolling"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
@@ -83,6 +84,7 @@ func (h *SystemHandler) CheckUpdates(c *gin.Context) {
 // PerformUpdate downloads and applies the update
 // POST /api/v1/admin/system/update
 func (h *SystemHandler) PerformUpdate(c *gin.Context) {
+	if rejectRollingInPlaceUpdate(c) { return }
 	operationID := buildSystemOperationID(c, "update")
 	payload := gin.H{"operation_id": operationID}
 	executeAdminIdempotentJSON(c, "admin.system.update", payload, service.DefaultSystemOperationIdempotencyTTL(), func(ctx context.Context) (any, error) {
@@ -147,6 +149,7 @@ func (h *SystemHandler) GetRollbackVersions(c *gin.Context) {
 // installs that specific release (must be one of the recent rollback versions).
 // POST /api/v1/admin/system/rollback
 func (h *SystemHandler) Rollback(c *gin.Context) {
+	if rejectRollingInPlaceUpdate(c) { return }
 	var req struct {
 		Version string `json:"version"`
 	}
@@ -201,6 +204,7 @@ func (h *SystemHandler) Rollback(c *gin.Context) {
 // RestartService restarts the systemd service
 // POST /api/v1/admin/system/restart
 func (h *SystemHandler) RestartService(c *gin.Context) {
+	if rejectRollingInPlaceUpdate(c) { return }
 	operationID := buildSystemOperationID(c, "restart")
 	payload := gin.H{"operation_id": operationID}
 	executeAdminIdempotentJSON(c, "admin.system.restart", payload, service.DefaultSystemOperationIdempotencyTTL(), func(ctx context.Context) (any, error) {
@@ -212,6 +216,12 @@ func (h *SystemHandler) RestartService(c *gin.Context) {
 		defer func() {
 			release("", succeeded)
 		}()
+
+		if rolling.Enabled() {
+			if err := rolling.RequestDeployment(ctx); err != nil { return nil, err }
+			succeeded = true
+			return gin.H{"message":"平滑发布任务已提交，正在检查候选并等待旧请求结束", "operation_id":lock.OperationID()}, nil
+		}
 
 		// Schedule service restart in background after sending response
 		// This ensures the client receives the success response before the service restarts
@@ -226,6 +236,14 @@ func (h *SystemHandler) RestartService(c *gin.Context) {
 			"operation_id": lock.OperationID(),
 		}, nil
 	})
+}
+
+// Rolling instances must never bypass request/settlement drain via os.Exit or
+// overwrite an instance's executable while a deployment is in progress.
+func rejectRollingInPlaceUpdate(c *gin.Context) bool {
+	if !rolling.Enabled() || rolling.CoordinatedUpdates() { return false }
+	response.Error(c, http.StatusConflict, "平滑更新模式请使用部署流程，当前实例禁止原地更新、回滚或直接重启")
+	return true
 }
 
 func (h *SystemHandler) acquireSystemLock(

@@ -72,8 +72,8 @@ type channelMonitorRuntimeReader interface {
 type ChannelMonitorService struct {
 	repo      ChannelMonitorRepository
 	encryptor SecretEncryptor
-	// settings is optional; when nil, RunCheck fails closed for active probes
-	// (mode defaults to v2 / retired) so tests without settings never hit upstream.
+	// Customer probes fail closed without settings (default V2). Admin-only
+	// monitors retain their independent explicit per-monitor switch.
 	settings channelMonitorRuntimeReader
 	// scheduler 由 wire 通过 SetScheduler 注入；CRUD 后调用对应钩子即时同步任务。
 	// 测试或未注入场景下保持 nil，所有钩子调用变为 no-op。
@@ -91,6 +91,9 @@ const maxChannelMonitorNameRunes = 100
 // invalid HTTP header name, and repository adapters remove it before exposing
 // ExtraHeaders to the service layer.
 const ChannelMonitorDuplicateOperationIDMetadataKey = "sub2api:duplicate_operation_id"
+
+// Internal metadata must be stripped before headers reach clients or providers.
+const ChannelMonitorAdminOnlyMetadataKey = "sub2api:admin_only"
 
 // NewChannelMonitorService 创建渠道监控服务实例。
 func NewChannelMonitorService(repo ChannelMonitorRepository, encryptor SecretEncryptor) *ChannelMonitorService {
@@ -130,6 +133,7 @@ func (s *ChannelMonitorService) List(ctx context.Context, params ChannelMonitorL
 	}
 	for _, it := range items {
 		s.decryptInPlace(it)
+		s.decorateLocalMonitor(ctx, it)
 	}
 	return items, total, nil
 }
@@ -141,11 +145,22 @@ func (s *ChannelMonitorService) Get(ctx context.Context, id int64) (*ChannelMoni
 		return nil, err
 	}
 	s.decryptInPlace(m)
+	s.decorateLocalMonitor(ctx, m)
 	return m, nil
 }
 
 // Create 创建监控（内部加密 api_key）。
 func (s *ChannelMonitorService) Create(ctx context.Context, p ChannelMonitorCreateParams) (*ChannelMonitor, error) {
+	if p.UseLocalAccount {
+		if !p.AdminOnly || defaultCheckMode(p.CheckMode) != MonitorCheckModeProbe {
+			return nil, ErrChannelMonitorInvalidCheckMode
+		}
+		if _, err := s.loadLocalMonitorAccount(ctx, &ChannelMonitor{AccountID: p.AccountID, Provider: p.Provider}); err != nil {
+			return nil, err
+		}
+		p.Endpoint = ""
+		p.APIKey = ""
+	}
 	if err := validateCreateParams(p); err != nil {
 		return nil, err
 	}
@@ -155,7 +170,7 @@ func (s *ChannelMonitorService) Create(ctx context.Context, p ChannelMonitorCrea
 	if err := validateExtraHeaders(p.ExtraHeaders); err != nil {
 		return nil, err
 	}
-	if err := s.validateLinkedAccount(ctx, p.Provider, p.AccountID); err != nil {
+	if err := s.validateLinkedAccountForMode(ctx, p.Provider, p.AccountID, p.UseLocalAccount); err != nil {
 		return nil, err
 	}
 	checkMode := defaultCheckMode(p.CheckMode)
@@ -164,6 +179,7 @@ func (s *ChannelMonitorService) Create(ctx context.Context, p ChannelMonitorCrea
 		return nil, fmt.Errorf("encrypt api key: %w", err)
 	}
 	m := &ChannelMonitor{
+		UseLocalAccount:  p.UseLocalAccount,
 		Name:             strings.TrimSpace(p.Name),
 		Provider:         p.Provider,
 		APIMode:          defaultAPIMode(p.APIMode),
@@ -173,6 +189,7 @@ func (s *ChannelMonitorService) Create(ctx context.Context, p ChannelMonitorCrea
 		ExtraModels:      normalizeModels(p.ExtraModels),
 		GroupName:        strings.TrimSpace(p.GroupName),
 		Enabled:          p.Enabled,
+		AdminOnly:        p.AdminOnly,
 		IntervalSeconds:  p.IntervalSeconds,
 		JitterSeconds:    p.JitterSeconds,
 		CreatedBy:        p.CreatedBy,
@@ -183,12 +200,16 @@ func (s *ChannelMonitorService) Create(ctx context.Context, p ChannelMonitorCrea
 		CheckMode:        checkMode,
 		AccountID:        cloneInt64Pointer(p.AccountID),
 	}
+	if p.UseLocalAccount {
+		m.BoundAt = time.Now().UTC()
+	}
 	if err := s.repo.Create(ctx, m); err != nil {
 		return nil, fmt.Errorf("create channel monitor: %w", err)
 	}
 	// 不再调 s.Get 重走解密链：已知刚加密的明文，直接构造响应。
 	// 这样可避免 SecretEncryptor 解密失败时 APIKey 被静默清空的问题（见 Fix 4）。
 	m.APIKey = strings.TrimSpace(p.APIKey)
+	s.decorateLocalMonitor(ctx, m)
 	if s.scheduler != nil {
 		s.scheduler.Schedule(m)
 	}
@@ -216,6 +237,9 @@ func (s *ChannelMonitorService) Duplicate(
 	if err != nil {
 		return nil, err
 	}
+	if source.UseLocalAccount {
+		return nil, fmt.Errorf("本站账号监控无需复制，请通过添加上游选择需要监控的账号")
+	}
 
 	plainAPIKey, err := s.decryptAPIKeyForDuplicate(source)
 	if err != nil {
@@ -240,6 +264,7 @@ func (s *ChannelMonitorService) Duplicate(
 		ExtraModels:          append([]string{}, source.ExtraModels...),
 		GroupName:            source.GroupName,
 		Enabled:              false,
+		AdminOnly:            source.AdminOnly,
 		IntervalSeconds:      source.IntervalSeconds,
 		JitterSeconds:        source.JitterSeconds,
 		CreatedBy:            createdBy,
@@ -389,7 +414,7 @@ func validateCreateParams(p ChannelMonitorCreateParams) error {
 	usesQuota := monitorCheckModeUsesQuota(checkMode)
 	// probe 分支（含 quota_probe 的探活部分）仍需 endpoint + api_key；
 	// quota 模式 endpoint/api_key 留空，避免要求用户填无意义的占位值。
-	if checkMode != MonitorCheckModeQuota {
+	if checkMode != MonitorCheckModeQuota && !p.UseLocalAccount {
 		if err := validateEndpoint(p.Endpoint); err != nil {
 			return err
 		}
@@ -404,6 +429,14 @@ func validateCreateParams(p ChannelMonitorCreateParams) error {
 		return ErrChannelMonitorMissingPrimaryModel
 	}
 	return nil
+}
+
+func (s *ChannelMonitorService) validateLinkedAccountForMode(ctx context.Context, provider string, id *int64, local bool) error {
+	if local {
+		_, err := s.loadLocalMonitorAccount(ctx, &ChannelMonitor{Provider: provider, AccountID: id})
+		return err
+	}
+	return s.validateLinkedAccount(ctx, provider, id)
 }
 
 // validateLinkedAccount 校验关联账号存在、平台与监控 provider 一致、且能充当
@@ -432,8 +465,32 @@ func (s *ChannelMonitorService) Update(ctx context.Context, id int64, p ChannelM
 	if err != nil {
 		return nil, err
 	}
+	wasLocal, oldID := existing.UseLocalAccount, cloneInt64Pointer(existing.AccountID)
+	if p.UseLocalAccount != nil {
+		existing.UseLocalAccount = *p.UseLocalAccount
+	}
 	if err := applyMonitorUpdate(existing, p); err != nil {
 		return nil, err
+	}
+	if existing.UseLocalAccount {
+		if !existing.AdminOnly || defaultCheckMode(existing.CheckMode) != MonitorCheckModeProbe {
+			return nil, ErrChannelMonitorInvalidCheckMode
+		}
+		if _, err := s.loadLocalMonitorAccount(ctx, existing); err != nil && existing.Enabled {
+			return nil, err
+		}
+		if !wasLocal || oldID == nil || existing.AccountID == nil || *oldID != *existing.AccountID {
+			existing.BoundAt = time.Now().UTC()
+		}
+		// Keep the non-empty ciphertext invariant without copying account secrets.
+		// Create already encrypts an empty value for locally bound monitors.
+		emptyCiphertext, err := s.encryptor.Encrypt("")
+		if err != nil {
+			return nil, fmt.Errorf("encrypt empty local monitor key: %w", err)
+		}
+		existing.APIKey = emptyCiphertext
+		existing.Endpoint = ""
+		p.APIKey = nil
 	}
 
 	newPlainAPIKey, apiKeyUpdated, err := s.applyAPIKeyUpdate(existing, p.APIKey)
@@ -443,7 +500,7 @@ func (s *ChannelMonitorService) Update(ctx context.Context, id int64, p ChannelM
 	if err := s.validateProbeAPIKey(existing, newPlainAPIKey); err != nil {
 		return nil, err
 	}
-	if p.Provider != nil || p.CheckMode != nil || p.AccountID != nil {
+	if !existing.UseLocalAccount && (p.Provider != nil || p.CheckMode != nil || p.AccountID != nil) {
 		if err := s.revalidateLinkedAccount(ctx, existing); err != nil {
 			return nil, err
 		}
@@ -459,6 +516,7 @@ func (s *ChannelMonitorService) Update(ctx context.Context, id int64, p ChannelM
 	} else {
 		s.decryptInPlace(existing)
 	}
+	s.decorateLocalMonitor(ctx, existing)
 	if s.scheduler != nil {
 		// Schedule 内部根据 Enabled 自动选择 Unschedule 或重建任务，
 		// IntervalSeconds 变化也会被自然吸收（旧 task 取消 + 新 task 用新 interval）。
@@ -472,6 +530,12 @@ func (s *ChannelMonitorService) Update(ctx context.Context, id int64, p ChannelM
 //   - quota / quota_probe 必须关联账号
 //   - probe / quota_probe 必须持有 endpoint（探活目标）
 func validateMonitorModeFields(m *ChannelMonitor) error {
+	if m.UseLocalAccount {
+		if m.AccountID == nil {
+			return ErrChannelMonitorAccountRequired
+		}
+		return nil
+	}
 	checkMode := defaultCheckMode(m.CheckMode)
 	if monitorCheckModeUsesQuota(checkMode) && m.AccountID == nil {
 		return ErrChannelMonitorAccountRequired
@@ -486,6 +550,9 @@ func validateMonitorModeFields(m *ChannelMonitor) error {
 // 存量密文解密为空串（quota 监控切回探活但未重填 key）时拒绝。
 // 密文损坏的情况交给既有 APIKeyDecryptFailed 链路（Get/RunCheck 会显式报错）。
 func (s *ChannelMonitorService) validateProbeAPIKey(m *ChannelMonitor, newPlainKey string) error {
+	if m.UseLocalAccount {
+		return nil
+	}
 	if defaultCheckMode(m.CheckMode) == MonitorCheckModeQuota {
 		return nil
 	}
@@ -597,22 +664,28 @@ func (s *ChannelMonitorService) ListHistory(ctx context.Context, id int64, model
 
 // RunCheck 同步触发对一个监控的检测：并发跑 primary + extra 模型，
 // 写历史记录并更新 last_checked_at。返回每个模型的检测结果。
-// 仅当 channel_monitor_enabled=true 且 channel_monitor_mode=v1 时真正探测；
-// mode=v2 时返回 ErrChannelMonitorActiveProbesRetired，不产生上游流量。
+// 客户探测仍要求 channel_monitor_enabled=true 且 mode=v1。
+// 管理员独立上游探测只受其自身 Enabled 控制，不依赖客户 V1/V2 开关。
 //
 // 按 check_mode 分派：probe（默认，现状探活）/ quota（仅查关联账号配额，
 // 零 LLM 成本）/ quota_probe（探活 + 配额快照挂主模型行）。
 func (s *ChannelMonitorService) RunCheck(ctx context.Context, id int64) ([]*CheckResult, error) {
-	rt := s.probeRuntime(ctx)
-	if !rt.Enabled {
-		return nil, ErrChannelMonitorDisabled
-	}
-	if !rt.ActiveProbesAllowed() {
-		return nil, ErrChannelMonitorActiveProbesRetired
-	}
-	m, err := s.Get(ctx, id) // 已解密 APIKey
+	m, err := s.Get(ctx, id) // Admin probes have their own per-monitor switch.
 	if err != nil {
 		return nil, err
+	}
+	if err := channelMonitorProbeAllowed(s.probeRuntime(ctx), m); err != nil {
+		return nil, err
+	}
+	if m.UseLocalAccount {
+		results, err := s.runLocalMonitorChecks(ctx, m)
+		if err != nil {
+			return nil, err
+		}
+		if len(results) > 0 {
+			s.persistCheckResults(ctx, m, results)
+		}
+		return results, nil
 	}
 	checkMode := defaultCheckMode(m.CheckMode)
 	if checkMode != MonitorCheckModeQuota && m.APIKeyDecryptFailed {
@@ -631,6 +704,24 @@ func (s *ChannelMonitorService) RunCheck(ctx context.Context, id int64) ([]*Chec
 	}
 	s.persistCheckResults(ctx, m, results)
 	return results, nil
+}
+
+// Customer V1/V2 switches never disable an administrator-only upstream probe.
+// The monitor must still be enabled, and normal public probes retain V1 gates.
+func channelMonitorProbeAllowed(rt ChannelMonitorRuntime, m *ChannelMonitor) error {
+	if m == nil || !m.Enabled {
+		return ErrChannelMonitorDisabled
+	}
+	if m.AdminOnly {
+		return nil
+	}
+	if !rt.Enabled {
+		return ErrChannelMonitorDisabled
+	}
+	if !rt.ActiveProbesAllowed() {
+		return ErrChannelMonitorActiveProbesRetired
+	}
+	return nil
 }
 
 // runQuotaOnlyCheck quota 模式：一次配额抓取 → 单条 CheckResult
@@ -681,6 +772,7 @@ func (s *ChannelMonitorService) persistCheckResults(ctx context.Context, m *Chan
 			Message:       r.Message,
 			CheckedAt:     r.CheckedAt,
 			Quota:         r.Quota,
+			ProbeMetrics:  r.ProbeMetrics,
 		})
 	}
 	if err := s.repo.InsertHistoryBatch(ctx, rows); err != nil {
@@ -704,6 +796,7 @@ func (s *ChannelMonitorService) runChecksConcurrent(ctx context.Context, m *Chan
 
 	// 所有模型共用同一份 CheckOptions（来自监控的快照字段）。
 	opts := &CheckOptions{
+		MeasureStream:    m.AdminOnly,
 		APIMode:          m.APIMode,
 		ExtraHeaders:     m.ExtraHeaders,
 		BodyOverrideMode: m.BodyOverrideMode,
@@ -945,6 +1038,9 @@ func applyMonitorUpdate(existing *ChannelMonitor, p ChannelMonitorUpdateParams) 
 	}
 	if p.Enabled != nil {
 		existing.Enabled = *p.Enabled
+	}
+	if p.AdminOnly != nil {
+		existing.AdminOnly = *p.AdminOnly
 	}
 	if p.IntervalSeconds != nil {
 		if err := validateInterval(*p.IntervalSeconds); err != nil {

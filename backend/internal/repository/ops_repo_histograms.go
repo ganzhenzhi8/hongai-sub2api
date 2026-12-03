@@ -31,7 +31,7 @@ SELECT
   ` + rangeExpr + ` AS range,
   COALESCE(COUNT(*), 0) AS count,
   ` + orderExpr + ` AS ord
-FROM usage_logs ul
+FROM ` + analyticsUsageRelation(r.archiveAnalytics) + ` ul
 ` + join + `
 ` + where + `
 AND ul.duration_ms IS NOT NULL

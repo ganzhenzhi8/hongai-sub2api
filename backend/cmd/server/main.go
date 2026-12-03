@@ -19,6 +19,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/rolling"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/setup"
 	"github.com/Wei-Shaw/sub2api/internal/web"
@@ -148,15 +149,20 @@ func runMainServer() {
 		BuildType: BuildType,
 	}
 
+	if err := rolling.Configure(); err != nil {
+		log.Fatalf("Invalid rolling configuration: %v", err)
+	}
 	app, err := initializeApplication(buildInfo)
 	if err != nil {
 		log.Fatalf("Failed to initialize application: %v", err)
 	}
 	defer app.Cleanup()
 	if app.PluginManager != nil {
-		if err := app.PluginManager.Start(context.Background()); err != nil {
-			log.Printf("Plugin manager started in degraded state: %v", err)
-		}
+		rolling.StartBackground("PluginManager", func() {
+			if err := app.PluginManager.Start(context.Background()); err != nil {
+				log.Printf("Plugin manager started in degraded state: %v", err)
+			}
+		})
 	}
 	if app.PromptAudit != nil {
 		if err := app.PromptAudit.Start(context.Background()); err != nil {
@@ -167,6 +173,15 @@ func runMainServer() {
 			log.Printf("Prompt Audit started in degraded state: %v", err)
 		}
 	}
+
+	app.Server.Handler = rolling.TrackHTTP(app.Server.Handler)
+	controlCtx, controlCancel := context.WithCancel(context.Background())
+	defer controlCancel()
+	stopControl, err := rolling.StartControl(controlCtx, func() any { return app.UsageRecords.Stats() })
+	if err != nil {
+		log.Fatalf("Rolling status socket failed: %v", err)
+	}
+	defer stopControl()
 
 	// 启动服务器
 	go func() {
@@ -183,13 +198,29 @@ func runMainServer() {
 	<-quit
 
 	log.Println("Shutting down server...")
+	controlCancel()
+	rolling.StopActivation()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	if err := app.Server.Shutdown(ctx); err != nil {
+	if err := shutdownHTTPAndDrain(app.Server); err != nil {
 		log.Printf("Server forced to shutdown: %v", err)
 	}
 
 	log.Println("Server exited")
+}
+
+func shutdownHTTPAndDrain(server *http.Server) error {
+	ctx, cancel := context.WithCancel(context.Background())
+	if !rolling.Enabled() {
+		cancel()
+		ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
+	}
+	defer cancel()
+
+	err := server.Shutdown(ctx)
+	if rolling.Enabled() {
+		if waitErr := rolling.WaitForRequests(context.Background()); waitErr != nil {
+			return waitErr
+		}
+	}
+	return err
 }

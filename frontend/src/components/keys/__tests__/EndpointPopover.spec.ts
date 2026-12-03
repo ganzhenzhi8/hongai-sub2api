@@ -6,6 +6,7 @@ const copyToClipboard = vi.fn().mockResolvedValue(true)
 const messages: Record<string, string> = {
   'keys.endpoints.title': 'API 端点',
   'keys.endpoints.default': '默认',
+  'keys.endpoints.recommended': '推荐',
   'keys.endpoints.copied': '已复制',
   'keys.endpoints.copiedHint': '已复制到剪贴板',
   'keys.endpoints.clickToCopy': '点击可复制此端点',
@@ -27,6 +28,22 @@ vi.mock('@/composables/useClipboard', () => ({
 import EndpointPopover from '../EndpointPopover.vue'
 
 describe('EndpointPopover', () => {
+  it('直连端点显示推荐标签且隐藏提示说明，仍可复制', async () => {
+    const wrapper = mount(EndpointPopover, {
+      props: {
+        apiBaseUrl: 'https://hongai.co/v1',
+        customEndpoints: [{ name: '美西直连 API 端点', endpoint: 'https://direct.hongai.co/v1', description: '旧白名单说明' }],
+      },
+    })
+    expect(wrapper.text()).toContain('推荐')
+    expect(wrapper.text()).not.toContain('旧白名单说明')
+    const badges = wrapper.findAll('span').filter(span => ['默认', '推荐'].includes(span.text()))
+    expect(badges[0].attributes('class')).toBe(badges[1].attributes('class'))
+    await wrapper.findAll('[role="button"]')[1].trigger('click')
+    await flushPromises()
+    expect(copyToClipboard).toHaveBeenCalledWith('https://direct.hongai.co/v1', '已复制')
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
   })

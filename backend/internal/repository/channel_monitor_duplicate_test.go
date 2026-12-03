@@ -14,16 +14,26 @@ func TestChannelMonitorDuplicateOperationMetadataStaysOutOfRuntimeHeaders(t *tes
 	monitor := &service.ChannelMonitor{
 		ExtraHeaders:         map[string]string{"User-Agent": "Codex"},
 		DuplicateOperationID: "operation-digest",
+		AdminOnly:            true,
 	}
 
 	persisted := channelMonitorHeadersForPersistence(monitor)
 	require.Equal(t, "operation-digest", persisted[service.ChannelMonitorDuplicateOperationIDMetadataKey])
 	require.Equal(t, "Codex", persisted["User-Agent"])
+	require.Equal(t, "true", persisted[service.ChannelMonitorAdminOnlyMetadataKey])
 	require.NotContains(t, monitor.ExtraHeaders, service.ChannelMonitorDuplicateOperationIDMetadataKey)
 
 	restored := entToServiceMonitor(&dbent.ChannelMonitor{ExtraHeaders: persisted})
 	require.Equal(t, "operation-digest", restored.DuplicateOperationID)
+	require.True(t, restored.AdminOnly)
 	require.Equal(t, map[string]string{"User-Agent": "Codex"}, restored.ExtraHeaders)
 	require.NotContains(t, restored.ExtraHeaders, service.ChannelMonitorDuplicateOperationIDMetadataKey)
 	require.Equal(t, "operation-digest", persisted[service.ChannelMonitorDuplicateOperationIDMetadataKey], "decoding must not mutate the ent row")
+}
+
+func TestChannelMonitorPublicMetadataDefault(t *testing.T) {
+	monitor := &service.ChannelMonitor{ExtraHeaders: map[string]string{service.ChannelMonitorAdminOnlyMetadataKey: "true"}}
+	persisted := channelMonitorHeadersForPersistence(monitor)
+	require.NotContains(t, persisted, service.ChannelMonitorAdminOnlyMetadataKey)
+	require.False(t, entToServiceMonitor(&dbent.ChannelMonitor{ExtraHeaders: persisted}).AdminOnly)
 }

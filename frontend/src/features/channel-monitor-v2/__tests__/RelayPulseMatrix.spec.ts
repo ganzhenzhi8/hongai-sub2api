@@ -21,6 +21,7 @@ const i18nT = (key: string, params?: Record<string, unknown>) => {
     'channelMonitorV2.metrics.cacheRateValue': '缓存率 {value}',
     'channelMonitorV2.matrix.noTrafficAt': '{time} 无流量',
     'channelMonitorV2.matrix.noTraffic': '无流量',
+    'channelMonitorV2.matrix.pendingData': '该区间数据更新中',
     'channelMonitorV2.matrix.legendAria': '图例',
     'channelMonitorV2.matrix.bad': '差',
     'channelMonitorV2.matrix.good': '好',
@@ -46,7 +47,7 @@ vi.mock('vue-i18n', async (importOriginal) => {
 })
 
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import RelayPulseMatrix from '../RelayPulseMatrix.vue'
 import type { MonitorHealth, MonitorMetric } from '@/api/channelMonitorV2'
 
@@ -81,6 +82,8 @@ function metrics(requestCount: number): MonitorMetric {
   }
 }
 
+afterEach(() => { document.body.innerHTML = '' })
+
 describe('RelayPulseMatrix', () => {
   it('shows privacy-safe hover tooltips and multi-band colors without click modal', async () => {
     const wrapper = mount(RelayPulseMatrix, {
@@ -114,7 +117,10 @@ describe('RelayPulseMatrix', () => {
     const cells = wrapper.findAll('.pulse-cell')
     expect(cells).toHaveLength(3)
     // Hover tooltip content (privacy-safe: no absolute request/error counts)
-    const tip = cells[0].text()
+    expect(wrapper.findAll('.pulse-tooltip')).toHaveLength(0)
+    expect(document.querySelector('[role="tooltip"]')).toBeNull()
+    await cells[0].trigger('mouseenter')
+    const tip = document.querySelector('[role="tooltip"]')?.textContent || ''
     expect(tip).toContain('成功率')
     expect(tip).toContain('90.0%')
     expect(tip).toContain('首 Token')
@@ -139,6 +145,9 @@ describe('RelayPulseMatrix', () => {
     // No click-to-open modal
     await cells[0].trigger('click')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    await wrapper.find('.matrix-scroll').trigger('scroll')
+    expect(document.querySelector('[role="tooltip"]')).toBeNull()
+    wrapper.unmount()
   })
 })
 
@@ -172,5 +181,75 @@ describe('RelayPulseMatrix axis range', () => {
     })
     // 5 minutes @ 60s buckets → 5 cells spanning the selected range
     expect(wrapper.findAll('.pulse-cell')).toHaveLength(5)
+    wrapper.unmount()
+  })
+})
+
+function scrollFixture(allowZoom: boolean) {
+  return mount(RelayPulseMatrix, {
+    props: {
+      allowZoom,
+      rows: [{ platform: 'openai', group_id: 7, group_name: 'test', metrics: metrics(10), health, buckets: [] }],
+      coverage: {
+        requested_start: '2026-08-01T00:00:00Z', requested_end: '2026-08-01T01:30:00Z',
+        coverage_start: '2026-08-01T00:00:00Z', data_through: '2026-08-01T01:30:00Z',
+        computed_at: '2026-08-01T01:30:00Z', aggregation_lag_seconds: 0,
+        coverage_complete: true, bucket_seconds: 300,
+      },
+      healthMode: 'overall',
+    },
+  })
+}
+
+describe('RelayPulseMatrix scrolling', () => {
+  it('keeps the full range and compact cell size when ordinary wheel scrolling is fixed', async () => {
+    const wrapper = scrollFixture(false)
+    const track = wrapper.get('.pulse-track')
+    const style = track.attributes('style')
+    expect(wrapper.findAll('.pulse-cell')).toHaveLength(18)
+    expect(wrapper.text()).not.toContain('滚轮缩放横向')
+    for (const deltaY of [-120, 120]) {
+      const event = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true })
+      wrapper.get('.matrix-scroll').element.dispatchEvent(event)
+      await wrapper.vm.$nextTick()
+      expect(event.defaultPrevented).toBe(false)
+      expect(wrapper.findAll('.pulse-cell')).toHaveLength(18)
+      expect(track.attributes('style')).toBe(style)
+    }
+    wrapper.unmount()
+  })
+
+  it('preserves the original zoom option for other views', async () => {
+    const wrapper = scrollFixture(true)
+    const event = new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true })
+    wrapper.get('.pulse-track').element.dispatchEvent(event)
+    await wrapper.vm.$nextTick()
+    expect(event.defaultPrevented).toBe(true)
+    expect(wrapper.findAll('.pulse-cell').length).toBeLessThan(18)
+    wrapper.unmount()
+  })
+
+  it('anchors one tooltip without changing it on every mouse movement', async () => {
+    const wrapper = scrollFixture(false)
+    const cell = wrapper.get('.pulse-cell')
+    await cell.trigger('focus')
+    const tip = document.querySelector<HTMLElement>('[role="tooltip"]')!
+    expect(tip.textContent).toContain('无流量')
+    const style = tip.getAttribute('style')
+    await cell.trigger('mousemove', { clientX: 120, clientY: 140 })
+    expect(tip.getAttribute('style')).toBe(style)
+    await cell.trigger('blur')
+    expect(document.querySelector('[role="tooltip"]')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('distinguishes pending aggregation from a covered interval with no traffic', async () => {
+    const wrapper = scrollFixture(false)
+    await wrapper.setProps({ coverage: { ...wrapper.props('coverage'), data_through: '2026-08-01T01:20:00Z' } })
+    await wrapper.findAll('.pulse-cell').at(-1)!.trigger('mouseenter')
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain('数据更新中')
+    await wrapper.findAll('.pulse-cell')[0].trigger('mouseenter')
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain('无流量')
+    wrapper.unmount()
   })
 })

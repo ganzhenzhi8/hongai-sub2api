@@ -8,6 +8,8 @@ import audit from './audit'
 import promptAudit from './promptAudit'
 import integration from './integration'
 import plugins from './plugins'
+import userUpstreamRoutes from './userUpstreamRoutes'
+import groupRoutingPolicy from './groupRoutingPolicy'
 
 export default {
   ...overview,
@@ -20,4 +22,6 @@ export default {
   ...promptAudit,
   ...integration,
   ...plugins,
+  ...userUpstreamRoutes,
+  ...groupRoutingPolicy,
 }

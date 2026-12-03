@@ -60,6 +60,13 @@ func (s *ChannelMonitorService) ListUserView(ctx context.Context) ([]*UserMonito
 	if err != nil {
 		return nil, fmt.Errorf("list enabled monitors: %w", err)
 	}
+	publicMonitors := make([]*ChannelMonitor, 0, len(monitors))
+	for _, m := range monitors {
+		if !m.AdminOnly {
+			publicMonitors = append(publicMonitors, m)
+		}
+	}
+	monitors = publicMonitors
 	if len(monitors) == 0 {
 		return []*UserMonitorView{}, nil
 	}
@@ -134,7 +141,7 @@ func (s *ChannelMonitorService) GetUserDetail(ctx context.Context, id int64) (*U
 	if err != nil {
 		return nil, err
 	}
-	if !m.Enabled {
+	if !m.Enabled || m.AdminOnly {
 		return nil, ErrChannelMonitorNotFound
 	}
 

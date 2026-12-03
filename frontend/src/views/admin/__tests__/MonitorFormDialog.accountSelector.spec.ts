@@ -109,9 +109,9 @@ function makeMonitor(overrides: Partial<ChannelMonitor> = {}): ChannelMonitor {
 
 let unmountWrapper: (() => void) | undefined
 
-function mountDialog(monitor: ChannelMonitor | null = null) {
+function mountDialog(monitor: ChannelMonitor | null = null, adminOnly = false) {
   const wrapper = mount(MonitorFormDialog, {
-    props: { show: true, monitor },
+    props: { show: true, monitor, adminOnly },
     global: {
       stubs: {
         BaseDialog: BaseDialogStub,
@@ -170,6 +170,75 @@ describe('MonitorFormDialog linked account selector', () => {
     monitorUpdate.mockReset().mockResolvedValue({})
   })
 
+  it('creates a private upstream using the supplied address and key', async () => {
+    // Existing public-monitor behavior remains covered separately below.
+    const wrapper = mountDialog(null, true)
+    await flushPromises()
+    await wrapper.get('[data-testid="monitor-source"]').setValue('false')
+    await wrapper.findAll('input')[0].setValue('private upstream')
+    await wrapper.get('[data-testid="monitor-endpoint"]').setValue('https://upstream.example/v1')
+    await wrapper.get('input[type="password"]').setValue('sk-private-test')
+    await wrapper.get('[data-testid="monitor-primary-model"]').setValue('test-model')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(monitorCreate).toHaveBeenCalledWith(expect.objectContaining({
+      admin_only: true, provider: 'openai', api_mode: 'responses',
+      endpoint: 'https://upstream.example/v1', api_key: 'sk-private-test',
+      primary_model: 'test-model', interval_seconds: 60,
+    }))
+  })
+
+  it('preserves an independent Key when left blank',async()=>{
+    const wrapper=mountDialog(makeMonitor({admin_only:true}),true);await flushPromises()
+    expect((wrapper.get('[data-testid="monitor-api-key"]').element as HTMLInputElement).value).toBe('')
+    await wrapper.get('form').trigger('submit');await flushPromises()
+    expect(monitorUpdate).toHaveBeenCalledTimes(1)
+    expect(monitorUpdate.mock.calls[0][1]).not.toHaveProperty('api_key')
+    expect(monitorUpdate.mock.calls[0][1]).toMatchObject({use_local_account:false,account_id:0,endpoint:'https://api.example.com'})
+  })
+  it('updates independent credentials only when explicitly supplied',async()=>{
+    const wrapper=mountDialog(makeMonitor({admin_only:true}),true);await flushPromises()
+    await wrapper.get('[data-testid="monitor-endpoint"]').setValue('https://new.example/v1')
+    await wrapper.get('[data-testid="monitor-api-key"]').setValue('sk-replacement-test')
+    await wrapper.get('form').trigger('submit');await flushPromises()
+    expect(monitorUpdate).toHaveBeenCalledWith(42,expect.objectContaining({api_key:'sk-replacement-test',endpoint:'https://new.example/v1'}))
+  })
+  it('rebinds independent monitoring without copying formal credentials',async()=>{
+    accountsList.mockResolvedValue({items:[{id:17,name:'local upstream',platform:'openai'}]})
+    const wrapper=mountDialog(makeMonitor({admin_only:true}),true);await flushPromises()
+    await wrapper.get('[data-testid="source-local"]').trigger('click');await flushPromises()
+    const dropdown=await openAccountDropdown(wrapper);clickOption(dropdown,'local upstream');await nextTick()
+    expect(wrapper.text()).toContain('旧历史保留')
+    await wrapper.get('form').trigger('submit');await flushPromises()
+    expect(monitorUpdate).toHaveBeenCalledWith(42,expect.objectContaining({account_id:17,use_local_account:true,endpoint:'',name:'local upstream'}))
+    expect(monitorUpdate.mock.calls[0][1]).not.toHaveProperty('api_key')
+  })
+  it('requires an independent Key when unbinding a formal account',async()=>{
+    accountsList.mockResolvedValue({items:[{id:17,name:'local upstream',platform:'openai'}]})
+    const wrapper=mountDialog(makeMonitor({admin_only:true,use_local_account:true,account_id:17}),true);await flushPromises()
+    await wrapper.get('[data-testid="source-independent"]').trigger('click')
+    await wrapper.get('[data-testid="monitor-endpoint"]').setValue('https://independent.example')
+    await wrapper.get('form').trigger('submit');await flushPromises();expect(monitorUpdate).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="monitor-api-key"]').setValue('sk-test-new')
+    await wrapper.get('form').trigger('submit');await flushPromises()
+    expect(monitorUpdate).toHaveBeenCalledWith(42,expect.objectContaining({account_id:0,use_local_account:false,api_key:'sk-test-new'}))
+  })
+  it('only requests formal editing explicitly without changing credentials',async()=>{
+    accountsList.mockResolvedValue({items:[{id:17,name:'local upstream',platform:'openai'}]})
+    const row=makeMonitor({admin_only:true,use_local_account:true,account_id:17})
+    const wrapper=mountDialog(row,true);await flushPromises()
+    expect(wrapper.find('[data-testid="monitor-endpoint"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="monitor-api-key"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="edit-official-account"]').trigger('click')
+    expect(wrapper.emitted('edit-account')).toEqual([[row]]);expect(monitorUpdate).not.toHaveBeenCalled()
+  })
+  it('offers three explicit creation paths without silently creating an account',async()=>{
+    const wrapper=mountDialog(null,true);await flushPromises()
+    expect(wrapper.findAll('.source-option')).toHaveLength(3)
+    await wrapper.get('[data-testid="source-create-account"]').trigger('click')
+    expect(wrapper.emitted('create-account')).toEqual([[]]);expect(monitorCreate).not.toHaveBeenCalled()
+  })
+
   it('loads the first page of provider accounts when quota mode is enabled', async () => {
     accountsList.mockResolvedValue({ items: [{ id: 1, name: 'a', platform: 'anthropic' }] })
     const wrapper = mountDialog()
@@ -186,6 +255,18 @@ describe('MonitorFormDialog linked account selector', () => {
       { platform: 'anthropic' },
       { signal: expect.any(AbortSignal) },
     )
+  })
+
+  it('binds a local API Key account without copying its credentials', async () => {
+    accountsList.mockResolvedValue({items:[{id:17,name:'local upstream',platform:'openai'}]})
+    const wrapper=mountDialog(null,true);await flushPromises()
+    expect(accountsList).toHaveBeenCalledWith(1,50,{platform:'openai',type:'apikey'},{signal:expect.any(AbortSignal)})
+    expect(wrapper.find('input[type="password"]').exists()).toBe(false)
+    const dropdown=await openAccountDropdown(wrapper);clickOption(dropdown,'local upstream');await nextTick()
+    await wrapper.findAll('input')[0].setValue('local monitor')
+    await wrapper.get('[data-testid="monitor-primary-model"]').setValue('gpt-5')
+    await wrapper.get('form').trigger('submit');await flushPromises()
+    expect(monitorCreate).toHaveBeenCalledWith(expect.objectContaining({use_local_account:true,account_id:17,api_key:'',endpoint:'',admin_only:true}))
   })
 
   it('debounced typing hits server-side search and aborts the previous request', async () => {

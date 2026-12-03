@@ -97,6 +97,11 @@ func TestChannelMonitorAdminFeatureGuard(t *testing.T) {
 			svc:        newChannelMonitorRouteSettings(true),
 			wantStatus: http.StatusOK,
 		},
+		{
+			name:       "admin private statistics coexist with v1",
+			svc:        newChannelMonitorModeSettings(true, service.ChannelMonitorModeV1),
+			wantStatus: http.StatusOK,
+		},
 	}
 
 	for _, tt := range tests {

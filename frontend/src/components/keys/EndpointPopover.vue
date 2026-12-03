@@ -13,6 +13,14 @@ const { t } = useI18n()
 const { copyToClipboard } = useClipboard()
 const copiedEndpoint = ref<string | null>(null)
 
+function isDirectEndpoint(endpoint: string): boolean {
+  try {
+    return new URL(endpoint).hostname === 'direct.hongai.co'
+  } catch {
+    return false
+  }
+}
+
 let copiedResetTimer: number | undefined
 
 const allEndpoints = computed(() => {
@@ -72,14 +80,15 @@ onBeforeUnmount(() => {
     >
       <span class="font-medium text-gray-600 dark:text-gray-300">{{ item.name }}</span>
       <span
-        v-if="item.isDefault"
+        v-if="item.isDefault || isDirectEndpoint(item.endpoint)"
         class="rounded bg-primary-50 px-1 py-px text-[10px] font-medium leading-tight text-primary-600 dark:bg-primary-900/30 dark:text-primary-400"
-      >{{ t('keys.endpoints.default') }}</span>
+      >{{ t(item.isDefault ? 'keys.endpoints.default' : 'keys.endpoints.recommended') }}</span>
 
       <span class="text-gray-300 dark:text-dark-500">|</span>
 
       <div class="group/endpoint relative flex items-center gap-1.5">
         <div
+          v-if="!isDirectEndpoint(item.endpoint)"
           class="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 w-max max-w-[24rem] -translate-x-1/2 translate-y-1 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left opacity-0 shadow-[0_14px_36px_-20px_rgba(15,23,42,0.35)] ring-1 ring-slate-200/80 transition-all duration-150 group-hover/endpoint:translate-y-0 group-hover/endpoint:opacity-100 group-focus-within/endpoint:translate-y-0 group-focus-within/endpoint:opacity-100 dark:border-slate-700 dark:bg-slate-900 dark:ring-slate-700/70"
         >
           <p

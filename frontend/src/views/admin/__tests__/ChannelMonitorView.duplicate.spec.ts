@@ -28,6 +28,8 @@ vi.mock('@/utils/featureFlags', () => ({
 vi.mock('@/features/channel-monitor-v2/MonitorSettingsPanel.vue', () => ({
   default: { name: 'MonitorSettingsPanel', template: '<div data-testid="v2-settings" />' },
 }))
+vi.mock('@/features/upstream-monitor/AdminV2MonitorPanel.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('@/features/upstream-monitor/adminV2Source', () => ({ adminV2Source: {} }))
 
 vi.mock('@/api/admin', () => ({
   adminAPI: {
@@ -105,7 +107,7 @@ function makeMonitor(overrides: Partial<ChannelMonitor> = {}): ChannelMonitor {
 const monitor = makeMonitor()
 
 function mountView() {
-  return mount(ChannelMonitorView, {
+  const wrapper = mount(ChannelMonitorView, {
     global: {
       stubs: {
         AppLayout: AppLayoutStub,
@@ -124,6 +126,8 @@ function mountView() {
       },
     },
   })
+  void wrapper.get('[role="tab"]:last-child').trigger('click')
+  return wrapper
 }
 
 describe('ChannelMonitorView duplicate action', () => {

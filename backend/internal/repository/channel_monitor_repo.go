@@ -171,6 +171,9 @@ func (r *channelMonitorRepository) List(ctx context.Context, params service.Chan
 			channelmonitor.NameContainsFold(s),
 			channelmonitor.GroupNameContainsFold(s),
 			channelmonitor.PrimaryModelContainsFold(s),
+			func(selector *entsql.Selector) {
+				selector.Where(entsql.ExprP("extra_headers->>'sub2api:local_account'='true' AND EXISTS (SELECT 1 FROM accounts a WHERE a.id=channel_monitors.account_id AND a.deleted_at IS NULL AND a.name ILIKE ?)", "%"+s+"%"))
+			},
 		))
 	}
 
@@ -233,6 +236,11 @@ func (r *channelMonitorRepository) MarkChecked(ctx context.Context, id int64, ch
 func (r *channelMonitorRepository) InsertHistoryBatch(ctx context.Context, rows []*service.ChannelMonitorHistoryRow) error {
 	if len(rows) == 0 {
 		return nil
+	}
+	for _, row := range rows {
+		if row.ProbeMetrics != nil {
+			return r.insertMeasuredProbeHistory(ctx, rows)
+		}
 	}
 	client := clientFromContext(ctx, r.client)
 	bulk := make([]*dbent.ChannelMonitorHistoryCreate, 0, len(rows))
@@ -769,7 +777,15 @@ func entToServiceMonitor(row *dbent.ChannelMonitor) *service.ChannelMonitor {
 	}
 	duplicateOperationID := headers[service.ChannelMonitorDuplicateOperationIDMetadataKey]
 	delete(headers, service.ChannelMonitorDuplicateOperationIDMetadataKey)
+	adminOnly := headers[service.ChannelMonitorAdminOnlyMetadataKey] == "true"
+	delete(headers, service.ChannelMonitorAdminOnlyMetadataKey)
+	useLocal := headers[service.ChannelMonitorLocalAccountMetadataKey] == "true"
+	boundAt, _ := time.Parse(time.RFC3339Nano, headers[service.ChannelMonitorBoundAtMetadataKey])
+	delete(headers, service.ChannelMonitorLocalAccountMetadataKey)
+	delete(headers, service.ChannelMonitorBoundAtMetadataKey)
 	out := &service.ChannelMonitor{
+		UseLocalAccount:      useLocal,
+		BoundAt:              boundAt,
 		ID:                   row.ID,
 		Name:                 row.Name,
 		Provider:             string(row.Provider),
@@ -780,6 +796,7 @@ func entToServiceMonitor(row *dbent.ChannelMonitor) *service.ChannelMonitor {
 		ExtraModels:          extras,
 		GroupName:            row.GroupName,
 		Enabled:              row.Enabled,
+		AdminOnly:            adminOnly,
 		IntervalSeconds:      row.IntervalSeconds,
 		JitterSeconds:        row.JitterSeconds,
 		LastCheckedAt:        row.LastCheckedAt,
@@ -809,13 +826,20 @@ func channelMonitorHeadersForPersistence(m *service.ChannelMonitor) map[string]s
 	}
 	headers := make(map[string]string, len(m.ExtraHeaders)+1)
 	for key, value := range m.ExtraHeaders {
-		if key == service.ChannelMonitorDuplicateOperationIDMetadataKey {
+		if key == service.ChannelMonitorDuplicateOperationIDMetadataKey || key == service.ChannelMonitorAdminOnlyMetadataKey || key == service.ChannelMonitorLocalAccountMetadataKey || key == service.ChannelMonitorBoundAtMetadataKey {
 			continue
 		}
 		headers[key] = value
 	}
 	if operationID := strings.TrimSpace(m.DuplicateOperationID); operationID != "" {
 		headers[service.ChannelMonitorDuplicateOperationIDMetadataKey] = operationID
+	}
+	if m.AdminOnly {
+		headers[service.ChannelMonitorAdminOnlyMetadataKey] = "true"
+	}
+	if m.UseLocalAccount {
+		headers[service.ChannelMonitorLocalAccountMetadataKey] = "true"
+		headers[service.ChannelMonitorBoundAtMetadataKey] = m.BoundAt.UTC().Format(time.RFC3339Nano)
 	}
 	return headers
 }

@@ -181,18 +181,8 @@ func (r *channelMonitorRequestTemplateRepository) applyToMonitorsWithClient(
 	if err != nil {
 		return 0, fmt.Errorf("marshal template headers: %w", err)
 	}
-	result, err := client.ExecContext(ctx, `
-		UPDATE channel_monitors
-		SET extra_headers = $1::jsonb || CASE
-			WHEN COALESCE(extra_headers, '{}'::jsonb) ? ($2::text)
-			THEN jsonb_build_object($2::text, COALESCE(extra_headers, '{}'::jsonb) -> ($2::text))
-			ELSE '{}'::jsonb
-		END
-		WHERE template_id = $3
-		  AND id = ANY($4)
-		  AND provider = $5
-		  AND api_mode = $6
-	`, string(templateHeadersJSON), service.ChannelMonitorDuplicateOperationIDMetadataKey,
+	result, err := client.ExecContext(ctx, applyChannelMonitorTemplateHeadersSQL,
+		string(templateHeadersJSON), pq.Array(channelMonitorInternalMetadataKeys()),
 		id, pq.Array(monitorIDs), string(tpl.Provider), defaultAPIModeRepo(tpl.APIMode))
 	if err != nil {
 		return 0, fmt.Errorf("apply template headers to monitors: %w", err)
@@ -205,6 +195,23 @@ func (r *channelMonitorRequestTemplateRepository) applyToMonitorsWithClient(
 		return 0, fmt.Errorf("apply template headers: affected %d rows, expected %d", headersAffected, affected)
 	}
 	return headersAffected, nil
+}
+
+// Keep every internal binding flag atomically when replacing request headers.
+// In particular, a template must never make a private monitor public or detach
+// its live account credentials/history boundary.
+const applyChannelMonitorTemplateHeadersSQL = `UPDATE channel_monitors
+ SET extra_headers = $1::jsonb || (
+ SELECT COALESCE(jsonb_object_agg(meta.key,meta.value),'{}'::jsonb)
+ FROM jsonb_each(COALESCE(channel_monitors.extra_headers,'{}'::jsonb)) meta
+ WHERE meta.key = ANY($2::text[]))
+ WHERE template_id=$3 AND id=ANY($4) AND provider=$5 AND api_mode=$6`
+
+func channelMonitorInternalMetadataKeys() []string {
+	return []string{
+		service.ChannelMonitorDuplicateOperationIDMetadataKey, service.ChannelMonitorAdminOnlyMetadataKey,
+		service.ChannelMonitorLocalAccountMetadataKey, service.ChannelMonitorBoundAtMetadataKey,
+	}
 }
 
 // CountAssociatedMonitors 统计关联监控数（UI 展示「N 个配置」用）。

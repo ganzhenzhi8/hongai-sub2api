@@ -1,6 +1,7 @@
 import { apiClient } from './client'
 
 export type MonitorRange = '90m' | '24h' | '7d' | '30d'
+export type MonitorConfigScope = 'site' | 'admin-traffic'
 export type HealthState = 'unknown' | 'healthy' | 'warning' | 'critical'
 /** Fine-grained score band for multi-stop green→yellow→red gradients (score0..score10). */
 export type HealthScoreBand =
@@ -132,6 +133,7 @@ export const MONITOR_ERROR_CATEGORIES = [
   'quota_or_balance',
   'account_pool_unavailable',
   'rate_or_capacity',
+  'upstream_overloaded',
   'timeout',
   'transport_or_stream',
   'upstream_forbidden',
@@ -235,37 +237,37 @@ const requestConfig = (filter: MonitorFilter, signal?: AbortSignal, extraParams:
   signal,
 })
 
-function base(admin: boolean) { return admin ? '/admin/channel-monitor-v2' : '/channel-monitor-v2' }
+function base(admin: boolean | 'admin-traffic') { return admin === 'admin-traffic' ? '/admin/traffic-monitor-v2' : admin ? '/admin/channel-monitor-v2' : '/channel-monitor-v2' }
 
-export async function getDimensions(filter: MonitorFilter, admin = false, signal?: AbortSignal) {
+export async function getDimensions(filter: MonitorFilter, admin: boolean | 'admin-traffic' = false, signal?: AbortSignal) {
   const { data } = await apiClient.get<MonitorDimensions>(`${base(admin)}/dimensions`, requestConfig(filter, signal))
   return data
 }
-export async function getSnapshot(filter: MonitorFilter, admin = false, signal?: AbortSignal) {
+export async function getSnapshot(filter: MonitorFilter, admin: boolean | 'admin-traffic' = false, signal?: AbortSignal) {
   const { data } = await apiClient.get<MonitorSnapshot>(`${base(admin)}/snapshot`, requestConfig(filter, signal))
   return data
 }
-export async function getMatrix(filter: MonitorFilter, groupBy: MonitorMatrixGroupBy, admin = false, signal?: AbortSignal) {
+export async function getMatrix(filter: MonitorFilter, groupBy: MonitorMatrixGroupBy, admin: boolean | 'admin-traffic' = false, signal?: AbortSignal) {
   const { data } = await apiClient.get<MonitorMatrixResponse>(`${base(admin)}/matrix`, requestConfig(filter, signal, { group_by: groupBy }))
   return data
 }
-export async function getModels(filter: MonitorFilter, admin = false, signal?: AbortSignal) {
+export async function getModels(filter: MonitorFilter, admin: boolean | 'admin-traffic' = false, signal?: AbortSignal) {
   const { data } = await apiClient.get<{ coverage: MonitorCoverage; items: MonitorModelRow[] }>(`${base(admin)}/models`, requestConfig(filter, signal))
   return data
 }
-export async function getErrors(filter: MonitorFilter, admin = false, signal?: AbortSignal) {
+export async function getErrors(filter: MonitorFilter, admin: boolean | 'admin-traffic' = false, signal?: AbortSignal) {
   const { data } = await apiClient.get<{ coverage: MonitorCoverage; items: MonitorErrorRow[] }>(`${base(admin)}/errors`, requestConfig(filter, signal))
   return data
 }
-export async function getUsers(filter: MonitorFilter, admin = false, signal?: AbortSignal) {
+export async function getUsers(filter: MonitorFilter, admin: boolean | 'admin-traffic' = false, signal?: AbortSignal) {
   const { data } = await apiClient.get<{ coverage: MonitorCoverage; items: MonitorUserRow[] }>(`${base(admin)}/users`, requestConfig(filter, signal))
   return data
 }
-export async function getConfig() {
-  const { data } = await apiClient.get<MonitorConfig>('/admin/channel-monitor-v2/config')
+export async function getConfig(scope: MonitorConfigScope = 'site') {
+  const { data } = await apiClient.get<MonitorConfig>(`${base(scope === 'admin-traffic' ? scope : true)}/config`)
   return data
 }
-export async function updateConfig(config: MonitorConfig) {
-  const { data } = await apiClient.put<MonitorConfig>('/admin/channel-monitor-v2/config', config)
+export async function updateConfig(config: MonitorConfig, scope: MonitorConfigScope = 'site') {
+  const { data } = await apiClient.put<MonitorConfig>(`${base(scope === 'admin-traffic' ? scope : true)}/config`, config)
   return data
 }

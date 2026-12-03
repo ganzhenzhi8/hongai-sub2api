@@ -32,6 +32,8 @@ const (
 
 // ChannelMonitor 渠道监控配置（service 层模型，不直接暴露 ent 类型）。
 type ChannelMonitor struct {
+	UseLocalAccount bool
+	BoundAt         time.Time
 	ID              int64
 	Name            string
 	Provider        string
@@ -42,6 +44,7 @@ type ChannelMonitor struct {
 	ExtraModels     []string
 	GroupName       string
 	Enabled         bool
+	AdminOnly       bool
 	IntervalSeconds int
 	JitterSeconds   int // 每次调度 ± [0, jitter] 的随机偏移（秒），0 = 固定间隔
 	LastCheckedAt   *time.Time
@@ -82,6 +85,7 @@ type ChannelMonitorListParams struct {
 
 // ChannelMonitorCreateParams 创建参数。
 type ChannelMonitorCreateParams struct {
+	UseLocalAccount  bool
 	Name             string
 	Provider         string
 	APIMode          string
@@ -91,6 +95,7 @@ type ChannelMonitorCreateParams struct {
 	ExtraModels      []string
 	GroupName        string
 	Enabled          bool
+	AdminOnly        bool
 	IntervalSeconds  int
 	JitterSeconds    int
 	CreatedBy        int64
@@ -106,6 +111,7 @@ type ChannelMonitorCreateParams struct {
 
 // ChannelMonitorUpdateParams 更新参数（指针字段表示"未提供则不更新"）。
 type ChannelMonitorUpdateParams struct {
+	UseLocalAccount *bool
 	Name            *string
 	Provider        *string
 	APIMode         *string
@@ -115,6 +121,7 @@ type ChannelMonitorUpdateParams struct {
 	ExtraModels     *[]string
 	GroupName       *string
 	Enabled         *bool
+	AdminOnly       *bool
 	IntervalSeconds *int
 	JitterSeconds   *int
 	// 自定义快照字段：指针为 nil 表示不更新，非 nil 覆盖
@@ -141,7 +148,8 @@ type CheckResult struct {
 	Message       string
 	CheckedAt     time.Time
 	// Quota 配额模式附带快照（quota 模式唯一数据；quota_probe 挂在主模型行）。
-	Quota *domain.MonitorQuotaSnapshot
+	Quota        *domain.MonitorQuotaSnapshot
+	ProbeMetrics *MonitorProbeMetrics
 }
 
 // UserMonitorView 用户只读视图：监控概览（含主模型最近状态 + 7d 可用率 + 附加模型最近状态）。
@@ -199,6 +207,7 @@ type ModelDetail struct {
 
 // ChannelMonitorHistoryRow 历史记录入库行（service 层向 repository 提交的数据）。
 type ChannelMonitorHistoryRow struct {
+	ProbeMetrics  *MonitorProbeMetrics
 	MonitorID     int64
 	Model         string
 	Status        string

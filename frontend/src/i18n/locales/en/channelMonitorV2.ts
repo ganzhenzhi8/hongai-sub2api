@@ -60,6 +60,7 @@ export default {
     empty: { title: 'No data to display', description: 'Try changing the time range or filters' },
     bucket: { minutes: '{count}-minute buckets', hours: '{count}-hour buckets', days: '{count}-day buckets' },
     matrix: {
+      pendingData: 'Data for this interval is being updated',
       title: 'Availability trend', description: 'Each row is a channel dimension and each block is an aggregate interval; hover for details', wheelZoom: 'Scroll over blocks to zoom in (narrower range, wider blocks)', wheelZoomX: 'Scroll over blocks to zoom in (narrower range, wider blocks)', dimension: 'Channel dimension', emptyTitle: 'No matrix data for the selected window', legendAria: 'Health score legend', bad: 'Bad', good: 'Good', healthyLegend: 'Healthy (≥80)', warningLegend: 'Watch (50–79)', criticalLegend: 'Critical (<50)', unknownLegend: 'No traffic / insufficient samples', noTraffic: 'No traffic in this interval', noTrafficAt: '{time} · no traffic', scoreLine: 'Health score {score}', resetZoom: 'Reset zoom'
     },
     chart: {
@@ -67,6 +68,7 @@ export default {
     },
     errorDetail: { http: 'HTTP {code}', upstream: 'Upstream {code}', noMessage: 'No error message', empty: 'Category rates only (sample messages are admin-only)' },
     errorCategories: {
+      upstream_overloaded: 'Upstream overloaded',
       content_policy: 'Content policy', authentication: 'Authentication', context_limit: 'Context limit', invalid_request: 'Invalid request', model_unsupported: 'Unsupported model', group_access: 'Group access', quota_or_balance: 'Quota or balance', account_pool_unavailable: 'Account pool unavailable', rate_or_capacity: 'Rate or capacity', timeout: 'Timeout', transport_or_stream: 'Transport or stream', upstream_forbidden: 'Upstream forbidden', not_found: 'Not found', client_cancelled: 'Client cancelled', upstream_5xx: 'Upstream 5xx', internal: 'Internal', other: 'Other'
     },
     rank: {
@@ -77,6 +79,12 @@ export default {
       unranked: 'Unranked',
     },
     settings: {
+      siteTitle: 'Site channel status · V2 config',
+      siteDescription: 'Only controls customer-facing channel status. Groups, models, ignored errors and health thresholds are independent of administrator real traffic.',
+      adminTitle: 'Administrator-only V2 data monitor config',
+      adminDescription: 'Only controls site metrics in administrator Real Traffic. Does not change public channel status, active probes or account routing.',
+      siteEnableHint: 'Only toggles customer-facing V2 status. Administrator real traffic statistics remain independent.',
+      adminEnableHint: 'Only toggles administrator V2 real traffic display. Does not stop account forwarding or customer channel status.',
       title: 'V2 data monitor config',
       description:
         'Configure passive usage aggregation dimensions (platform / model / group) and refresh cadence. Health colors and details on the user /monitor page show rates, RPM, and TPM — not absolute request volume.',
@@ -96,6 +104,8 @@ export default {
       refreshTitle: 'Aggregation interval',
       refreshHint: 'Affects matrix time granularity and refresh cadence',
       refreshAria: 'Aggregation interval',
+      selectPlatform: 'Select a platform',
+      addPlatform: 'Add platform',
       platformsTitle: 'Platforms and models',
       platformsHint:
         'Leave empty = show all real model names; when filled, only listed models get their own rows and the rest roll into “Other”',
@@ -112,7 +122,7 @@ export default {
       ignoredSummary: 'Ignored {ignored} categories · counted in error rate {counted} categories',
       healthTitle: 'Health thresholds',
       healthHint:
-        'Controls user-facing color bands and overall score. Defaults are tolerant so small error rates or low cache do not immediately show as unhealthy.',
+        'Controls color bands and scores only for this configuration. Does not affect the other monitor or automatically pause accounts.',
       fields: {
         minimumSample: 'Minimum samples',
         warningError: 'Error rate watch %',
@@ -133,14 +143,31 @@ export default {
         models: 'Empty model lists show real names and never dump everything into “Other”',
       },
     },
+    management: {
+      title: 'Monitor Management',
+      sort: 'Sort',
+      model: 'Monitor Model',
+      groups: 'Group Monitoring',
+      accounts: 'Account Monitoring',
+      empty: 'No monitors added',
+    },
     admin: {
+      privateDescription: 'Private V2 metrics for administrators, preserving existing probes and the user-facing mode.',
+      upstreamTitle: 'Upstream Monitor',
+      tabSite: 'Site Monitoring',
+      tabUpstream: 'Upstream Monitoring',
+      latestProbe: 'Latest Probe',
+      accountList: 'Account List',
+      addUpstream: 'Add Upstream',
+      adminOnly: 'Admin only',
+      tabLive: 'Real Traffic',
       descriptionV1:
         'System mode is V1 active probes: manage probe monitors and run checks now; V2 aggregation does not run.',
       descriptionV2:
         'System mode is V2 passive monitoring: configure aggregation dimensions; V1 active probes do not run.',
       tabAria: 'Monitor management',
       tabV2: 'V2 data monitor config',
-      tabV1Active: 'V1 active probes',
+      tabV1Active: 'Active Probes',
       tabV1History: 'V1 history (probes not active in current mode)',
     },
   },

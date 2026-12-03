@@ -40,6 +40,7 @@ func TestApplyChannelMonitorTemplatePreservesDuplicateOperationMetadata(t *testi
 		SetExtraHeaders(map[string]string{
 			"X-Original": "replaced",
 			service.ChannelMonitorDuplicateOperationIDMetadataKey: "operation-digest",
+			service.ChannelMonitorAdminOnlyMetadataKey:            "true",
 		}).
 		Save(ctx)
 	require.NoError(t, err)
@@ -57,5 +58,7 @@ func TestApplyChannelMonitorTemplatePreservesDuplicateOperationMetadata(t *testi
 
 	runtimeMonitor := entToServiceMonitor(stored)
 	require.Equal(t, "operation-digest", runtimeMonitor.DuplicateOperationID)
+	require.True(t, runtimeMonitor.AdminOnly)
+	require.NotContains(t, runtimeMonitor.ExtraHeaders, service.ChannelMonitorAdminOnlyMetadataKey)
 	require.NotContains(t, runtimeMonitor.ExtraHeaders, service.ChannelMonitorDuplicateOperationIDMetadataKey)
 }

@@ -13,7 +13,8 @@ import (
 )
 
 type opsRepository struct {
-	db *sql.DB
+	db               *sql.DB
+	archiveAnalytics bool
 }
 
 const insertOpsErrorLogSQL = `
@@ -61,7 +62,7 @@ INSERT INTO ops_error_logs (
 )`
 
 func NewOpsRepository(db *sql.DB) service.OpsRepository {
-	return &opsRepository{db: db}
+	return &opsRepository{db: db, archiveAnalytics: usageArchiveAnalyticsEnabled()}
 }
 
 func (r *opsRepository) InsertErrorLog(ctx context.Context, input *service.OpsInsertErrorLogInput) (int64, error) {

@@ -1,18 +1,30 @@
 <template>
   <BaseDialog
     :show="show"
-    :title="editing ? t('admin.channelMonitor.editTitle') : t('admin.channelMonitor.createTitle')"
+    :title="editing ? t('admin.channelMonitor.editTitle') : adminOnly ? t('channelMonitorV2.admin.addUpstream') : t('admin.channelMonitor.createTitle')"
     width="wide"
-    @close="$emit('close')"
+    @close="!submitting && $emit('close')"
   >
-    <form id="channel-monitor-form" @submit.prevent="handleSubmit" class="space-y-5">
+    <form id="channel-monitor-form" @submit.prevent="handleSubmit" class="monitor-editor space-y-5" :class="{'private-editor': privateEditor}">
+      <div v-if="privateEditor" class="editor-intro"><span class="editor-intro-icon"><Icon name="chart" /></span><div><strong>{{ editing ? '编辑上游监控' : '选择你要监控的上游' }}</strong><p>{{ editing ? '连接、模型和监控规则，在这里统一管理。' : '可绑定本站账号，也可单独填写上游地址和 Key。' }}</p></div><span class="private-badge"><Icon name="lock" />仅管理员</span></div>
+      <div v-if="privateEditor" class="source-section">
+        <label class="input-label">{{ editing ? '监控来源 / 换绑' : '添加方式' }}</label>
+        <div class="source-options"><button type="button" class="source-option" :class="{selected:form.use_local_account}" :aria-pressed="form.use_local_account" data-testid="source-local" @click="setSource(true)"><Icon name="server" /><strong>本站已有账号</strong><small>真实调用优先，无流量再探测</small></button><button type="button" class="source-option" :class="{selected:!form.use_local_account}" :aria-pressed="!form.use_local_account" data-testid="source-independent" @click="setSource(false)"><Icon name="link" /><strong>独立上游监控</strong><small>单独设置 URL / Key，不加入转发池</small></button><button v-if="!editing" type="button" class="source-option create-official" data-testid="source-create-account" @click="$emit('create-account')"><Icon name="plus" /><strong>新建本站账号</strong><small>先创建正式账号，再选择绑定监控</small></button></div>
+        <select v-model="form.use_local_account" data-testid="monitor-source" class="sr-only" tabindex="-1" aria-hidden="true" @change="changeSource"><option :value="true">本站账号</option><option :value="false">独立监控</option></select>
+        <p v-if="form.use_local_account" class="source-hint">名称、URL、Key 跟随正式账号；按同账号、同模型的真实记录优先统计。需要代理的账号只统计真实调用。</p>
+        <p v-else class="source-hint">独立监控的名称、URL、Key 只在这里使用，不修改正式账号，也不接收客户请求。</p>
+        <p v-if="editing && bindingChanged" class="binding-warning">保存后将切换监控来源。旧历史保留，新绑定账号从本次保存时刻开始统计，不会冒充新账号的历史。</p>
+        <p v-if="!editing" class="source-hint">“新建本站账号”会打开正式创建流程，请按需选择分组和调度；本页面不会自动把独立监控加入客户转发池。</p>
+      </div>
+      <h3 v-if="privateEditor" class="editor-section-title"><span>01</span>账号与连接</h3>
       <div>
         <label class="input-label">{{ t('admin.channelMonitor.form.name') }} <span class="text-red-500">*</span></label>
-        <input v-model="form.name" type="text" required class="input" :placeholder="t('admin.channelMonitor.form.namePlaceholder')" />
+        <input v-model="form.name" type="text" required class="input" :readonly="privateEditor && form.use_local_account" :placeholder="privateEditor && form.use_local_account ? '选择本站账号后自动填入名称' : t('admin.channelMonitor.form.namePlaceholder')" />
+        <p v-if="privateEditor && form.use_local_account" class="mt-1 text-xs text-gray-500">本站账号名称跟随账号管理；如需改名，请使用下方“修改正式账号”。</p>
       </div>
 
       <!-- 检测模式：probe（探活）/ quota（仅配额）/ quota_probe（探活+配额） -->
-      <div>
+      <div v-if="!form.use_local_account">
         <label class="input-label">{{ t('admin.channelMonitor.form.checkMode') }}</label>
         <div class="grid gap-3 sm:grid-cols-3" data-testid="monitor-check-mode">
           <button
@@ -52,7 +64,7 @@
       </div>
 
       <!-- 配额模式数据源：关联账号（复用账号侧用量/余额服务） -->
-      <div v-if="usesQuotaMode">
+      <div v-if="usesLinkedAccount">
         <label class="input-label">
           {{ t('admin.channelMonitor.form.linkedAccount') }} <span class="text-red-500">*</span>
         </label>
@@ -66,6 +78,7 @@
             @search="onAccountSearch"
           />
         </div>
+        <div v-if="privateEditor && form.use_local_account && form.account_id" class="connection-preview"><div><span>当前连接</span><strong>{{ editing?.account_id === form.account_id ? (editing.endpoint || '连接由正式账号管理') : '连接由所选正式账号提供' }}</strong><small>Key 不回显，探测自动使用正式账号的凭据</small></div><button v-if="editing?.use_local_account && editing.account_id === form.account_id" type="button" class="btn btn-secondary" data-testid="edit-official-account" @click="$emit('edit-account', editing)">修改正式账号</button></div>
         <p class="mt-1 text-xs text-gray-400">{{ t('admin.channelMonitor.form.linkedAccountHint') }}</p>
         <p v-if="form.provider === PROVIDER_OPENAI" class="mt-1 text-xs text-amber-600 dark:text-amber-400">
           {{ t('admin.channelMonitor.form.openAIQuotaProbeHint') }}
@@ -96,17 +109,17 @@
         </div>
       </div>
 
-      <div v-if="usesProbePart">
+      <div v-if="usesProbePart && !form.use_local_account">
         <label class="input-label">{{ t('admin.channelMonitor.form.endpoint') }} <span class="text-red-500">*</span></label>
         <div class="flex gap-2">
-          <input v-model="form.endpoint" data-testid="monitor-endpoint" type="text" required class="input flex-1" :placeholder="t('admin.channelMonitor.form.endpointPlaceholder')" />
+          <input v-model="form.endpoint" data-testid="monitor-endpoint" type="url" required class="input flex-1" :placeholder="t('admin.channelMonitor.form.endpointPlaceholder')" />
           <button type="button" @click="useCurrentDomain" class="btn btn-secondary whitespace-nowrap">
             {{ t('admin.channelMonitor.form.useCurrentDomain') }}
           </button>
         </div>
       </div>
 
-      <div v-if="usesProbePart">
+      <div v-if="usesProbePart && !form.use_local_account">
         <label class="input-label">
           {{ t('admin.channelMonitor.form.apiKey') }}<span v-if="!editing" class="text-red-500"> *</span>
         </label>
@@ -114,7 +127,9 @@
           <input
             v-model="form.api_key"
             type="password"
-            :required="!editing"
+            :required="requiresIndependentKey"
+            autocomplete="new-password"
+            data-testid="monitor-api-key"
             class="input flex-1"
             :placeholder="editing ? t('admin.channelMonitor.form.apiKeyEditPlaceholder') : t('admin.channelMonitor.form.apiKeyPlaceholder')"
           />
@@ -123,8 +138,10 @@
           </button>
         </div>
         <p v-if="editing && editing.api_key_masked" class="mt-1 text-xs text-gray-400">{{ editing.api_key_masked }}</p>
+        <p v-if="privateEditor" class="mt-2 text-xs text-gray-500">{{ requiresIndependentKey ? '请填写该独立上游的 Key；不会读取或复制本站账号的密钥。' : '不填写即保留原 Key。填写新 Key 后，只有这个独立监控会使用新凭据。' }}</p>
       </div>
 
+      <h3 v-if="privateEditor" class="editor-section-title"><span>02</span>监控设置</h3>
       <div v-if="usesProbePart">
         <label class="input-label">{{ t('admin.channelMonitor.form.primaryModel') }} <span class="text-red-500">*</span></label>
         <input
@@ -204,7 +221,7 @@
 
     <template #footer>
       <div class="flex justify-end gap-3">
-        <button @click="$emit('close')" type="button" class="btn btn-secondary">
+        <button @click="$emit('close')" :disabled="submitting" type="button" class="btn btn-secondary">
           {{ t('common.cancel') }}
         </button>
         <button
@@ -259,6 +276,7 @@ import { getPlatformTextClass } from '@/components/admin/channel/types'
 import MonitorKeyPickerDialog from '@/components/admin/monitor/MonitorKeyPickerDialog.vue'
 import MonitorAdvancedRequestConfig from '@/components/admin/monitor/MonitorAdvancedRequestConfig.vue'
 import ProviderIcon from '@/components/user/monitor/ProviderIcon.vue'
+import Icon from '@/components/icons/Icon.vue'
 import { useChannelMonitorFormat } from '@/composables/useChannelMonitorFormat'
 import {
   PROVIDER_OPENAI,
@@ -269,6 +287,8 @@ import {
   PROVIDER_KIMI,
   PROVIDER_ZHIPU,
   PROVIDER_DEEPSEEK,
+  PROVIDER_MINIMAX,
+  PROVIDER_OPENCODE_GO,
   API_MODE_CHAT_COMPLETIONS,
   API_MODE_RESPONSES,
   CHECK_MODE_PROBE,
@@ -279,17 +299,22 @@ import {
   DEFAULT_KIMI_ENDPOINT,
   DEFAULT_ZHIPU_ENDPOINT,
   DEFAULT_DEEPSEEK_ENDPOINT,
+  DEFAULT_MINIMAX_ENDPOINT,
+  DEFAULT_OPENCODE_GO_ENDPOINT,
   DEFAULT_INTERVAL_SECONDS,
 } from '@/constants/channelMonitor'
 
 const props = defineProps<{
   show: boolean
   monitor: ChannelMonitor | null
+  adminOnly?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'saved'): void
+  (e: 'create-account'): void
+  (e: 'edit-account', monitor: ChannelMonitor): void
 }>()
 
 const { t } = useI18n()
@@ -305,6 +330,10 @@ const systemDefaultInterval = computed<number>(() => {
 
 // editing is true when we have an existing monitor
 const editing = computed<ChannelMonitor | null>(() => props.monitor)
+const privateEditor = computed(() => !!(props.adminOnly || editing.value?.admin_only))
+const requiresIndependentKey = computed(() => !editing.value || !!editing.value.use_local_account)
+const bindingChanged = computed(() => !!editing.value && (form.use_local_account !== !!editing.value.use_local_account || (form.use_local_account && form.account_id !== editing.value.account_id)))
+function setSource(local: boolean) { if (form.use_local_account === local) return; form.use_local_account = local; changeSource() }
 
 const submitting = ref(false)
 
@@ -315,6 +344,7 @@ const myActiveKeys = ref<ApiKey[]>([])
 const userGroupRates = ref<Record<number, number>>({})
 
 interface MonitorForm {
+  use_local_account: boolean
   name: string
   provider: Provider
   api_mode: APIMode
@@ -336,6 +366,7 @@ interface MonitorForm {
 }
 
 const form = reactive<MonitorForm>({
+  use_local_account: false,
   name: '',
   provider: PROVIDER_ANTHROPIC,
   api_mode: API_MODE_CHAT_COMPLETIONS,
@@ -358,6 +389,12 @@ const form = reactive<MonitorForm>({
 // quota / quota_probe 需要关联账号；probe / quota_probe 需要探活字段。
 const usesQuotaMode = computed(() => form.check_mode !== CHECK_MODE_PROBE)
 const usesProbePart = computed(() => form.check_mode !== CHECK_MODE_QUOTA)
+const usesLinkedAccount = computed(() => usesQuotaMode.value || form.use_local_account)
+function changeSource() {
+  form.account_id = null; form.api_key = ''; form.endpoint = ''
+  pinnedAccount.value = null; accountHydrationFailed.value = false
+  if(form.use_local_account) {form.check_mode = CHECK_MODE_PROBE; form.interval_seconds=60; form.jitter_seconds=0; clearRequestSnapshot()}
+}
 
 // jitter 上限与后端校验一致：interval - jitter 不得低于最小检测间隔 15 秒。
 const maxJitterSeconds = computed<number>(() => Math.max(0, (form.interval_seconds || 0) - 15))
@@ -473,6 +510,8 @@ const providerOptions = computed<ProviderOption[]>(() => [
   { value: PROVIDER_KIMI, label: t('monitorCommon.providers.kimi') },
   { value: PROVIDER_ZHIPU, label: t('monitorCommon.providers.zhipu') },
   { value: PROVIDER_DEEPSEEK, label: t('monitorCommon.providers.deepseek') },
+  { value: PROVIDER_MINIMAX, label: t('monitorCommon.providers.minimax') },
+  { value: PROVIDER_OPENCODE_GO, label: t('monitorCommon.providers.opencode_go') },
 ])
 
 // 国产 provider 预填的官方 endpoint（仅探活侧；配额模式 endpoint 可留空）。
@@ -480,6 +519,8 @@ const PROVIDER_DEFAULT_ENDPOINTS: Partial<Record<Provider, string>> = {
   [PROVIDER_KIMI]: DEFAULT_KIMI_ENDPOINT,
   [PROVIDER_ZHIPU]: DEFAULT_ZHIPU_ENDPOINT,
   [PROVIDER_DEEPSEEK]: DEFAULT_DEEPSEEK_ENDPOINT,
+  [PROVIDER_MINIMAX]: DEFAULT_MINIMAX_ENDPOINT,
+  [PROVIDER_OPENCODE_GO]: DEFAULT_OPENCODE_GO_ENDPOINT,
 }
 
 interface CheckModeOption {
@@ -521,9 +562,10 @@ function checkModeButtonClass(mode: CheckMode): string {
 }
 
 function selectCheckMode(mode: CheckMode) {
+  if (form.use_local_account) return
   if (checkModeOptions.value.find((opt) => opt.value === mode)?.disabled) return
   form.check_mode = mode
-  if (!usesQuotaMode.value) form.account_id = null
+  if (!usesLinkedAccount.value) form.account_id = null
 }
 
 // --- 关联账号选择器 ---
@@ -571,6 +613,7 @@ const accountSelectValue = computed<string>({
     if (Number.isFinite(id)) {
       form.account_id = id
       pinnedAccount.value = linkedAccounts.value.find((a) => a.id === id) ?? pinnedAccount.value
+      if (form.use_local_account && pinnedAccount.value?.id === id) form.name = pinnedAccount.value.name
     }
   },
 })
@@ -579,7 +622,7 @@ const accountSelectValue = computed<string>({
 // seq + abort 防止快速切换 provider / 连续输入时乱序响应覆盖新结果。
 // 失败不阻塞表单：下拉为空 + 空态提示。
 async function loadLinkedAccounts(search = '') {
-  if (!usesQuotaMode.value || !props.show) return
+  if (!usesLinkedAccount.value || !props.show) return
   accountSearchQuery.value = search
   const seq = ++accountSearchSeq
   accountSearchAbort?.abort()
@@ -590,7 +633,7 @@ async function loadLinkedAccounts(search = '') {
     const res = await adminAPI.accounts.list(
       1,
       50,
-      { platform: form.provider, ...(search ? { search } : {}) },
+      { platform: form.provider, ...(form.use_local_account ? {type:'apikey'} : {}), ...(search ? { search } : {}) },
       { signal: controller.signal },
     )
     if (seq !== accountSearchSeq) return
@@ -610,8 +653,9 @@ async function loadLinkedAccounts(search = '') {
 // 失配时才清空绑定（带可见提示），否则绑定只在用户显式切换 provider 时清空。
 async function ensureSelectedAccountHydrated() {
   const id = form.account_id
-  if (id == null || !usesQuotaMode.value) return
-  if (linkedAccounts.value.some((a) => a.id === id) || pinnedAccount.value?.id === id) return
+  if (id == null || !usesLinkedAccount.value) return
+  const available = linkedAccounts.value.find((a) => a.id === id) ?? (pinnedAccount.value?.id === id ? pinnedAccount.value : null)
+  if (available) { if (form.use_local_account) form.name = available.name; return }
   if (hydrationAttempted.has(id)) return
   hydrationAttempted.add(id)
   try {
@@ -624,6 +668,7 @@ async function ensureSelectedAccountHydrated() {
       return
     }
     pinnedAccount.value = { id: account.id, name: account.name }
+    if (form.use_local_account) form.name = account.name
   } catch {
     if (form.account_id === id) {
       form.account_id = null
@@ -638,7 +683,7 @@ function onAccountSearch(query: string) {
 }
 
 watch(
-  () => [props.show, form.provider, form.check_mode] as const,
+  () => [props.show, form.provider, form.check_mode,form.use_local_account] as const,
   ([show, provider], prev) => {
     const [prevShow, prevProvider] = prev ?? []
     if (!show) {
@@ -718,8 +763,9 @@ watch(() => form.api_mode, () => {
 function resetForm() {
   suppressFormWatchers = true
   form.name = ''
-  form.provider = PROVIDER_ANTHROPIC
-  form.api_mode = API_MODE_CHAT_COMPLETIONS
+  form.use_local_account = !!props.adminOnly
+  form.provider = props.adminOnly ? PROVIDER_OPENAI : PROVIDER_ANTHROPIC
+  form.api_mode = props.adminOnly ? API_MODE_RESPONSES : API_MODE_CHAT_COMPLETIONS
   form.check_mode = CHECK_MODE_PROBE
   form.account_id = null
   pinnedAccount.value = null
@@ -729,7 +775,7 @@ function resetForm() {
   form.primary_model = ''
   form.extra_models = []
   form.group_name = ''
-  form.interval_seconds = systemDefaultInterval.value
+  form.interval_seconds = props.adminOnly ? 60 : systemDefaultInterval.value
   form.jitter_seconds = 0
   form.enabled = true
   form.template_id = null
@@ -742,6 +788,7 @@ function resetForm() {
 function loadFromMonitor(m: ChannelMonitor) {
   suppressFormWatchers = true
   form.name = m.name
+  form.use_local_account = !!m.use_local_account
   form.provider = m.provider
   form.api_mode = normalizeAPIMode(m.api_mode)
   form.check_mode = m.check_mode || CHECK_MODE_PROBE
@@ -810,16 +857,18 @@ function pickMyKey(k: ApiKey) {
 function buildPayload(): CreateParams {
   return {
     name: form.name.trim(),
+    use_local_account: form.use_local_account,
     provider: form.provider,
     api_mode: form.provider === PROVIDER_OPENAI ? form.api_mode : API_MODE_CHAT_COMPLETIONS,
     check_mode: form.check_mode,
-    account_id: usesQuotaMode.value ? form.account_id : null,
-    endpoint: usesProbePart.value ? form.endpoint.trim() : '',
-    api_key: usesProbePart.value ? form.api_key.trim() : '',
+    account_id: usesLinkedAccount.value ? form.account_id : null,
+    endpoint: usesProbePart.value && !form.use_local_account ? form.endpoint.trim() : '',
+    api_key: usesProbePart.value && !form.use_local_account ? form.api_key.trim() : '',
     primary_model: usesProbePart.value ? form.primary_model.trim() : 'quota',
     extra_models: usesProbePart.value ? form.extra_models : [],
     group_name: form.group_name.trim(),
     enabled: form.enabled,
+    admin_only: props.monitor ? props.monitor.admin_only ?? false : props.adminOnly ?? false,
     interval_seconds: form.interval_seconds,
     jitter_seconds: form.jitter_seconds || 0,
     template_id: usesProbePart.value ? form.template_id : null,
@@ -835,13 +884,19 @@ async function handleSubmit() {
     appStore.showError(t('admin.channelMonitor.nameRequired'))
     return
   }
-  if (usesQuotaMode.value && form.account_id == null) {
+  if (usesLinkedAccount.value && form.account_id == null) {
     appStore.showError(t('admin.channelMonitor.linkedAccountRequired'))
     return
   }
   if (usesProbePart.value && !form.primary_model.trim()) {
     appStore.showError(t('admin.channelMonitor.primaryModelRequired'))
     return
+  }
+  if (privateEditor.value && usesProbePart.value && !form.use_local_account) {
+    let validEndpoint = false
+    try { validEndpoint = ['https:', 'http:'].includes(new URL(form.endpoint.trim()).protocol) } catch { /* show validation below */ }
+    if (!validEndpoint) { appStore.showError('请填写有效的 HTTP / HTTPS 上游地址'); return }
+    if (requiresIndependentKey.value && !form.api_key.trim()) { appStore.showError('请填写独立监控的 API Key'); return }
   }
 
   submitting.value = true
@@ -859,7 +914,7 @@ async function handleSubmit() {
       }
       // account_id 同理：probe 模式不带账号，update 发 0 显式解绑存量关联
       // （后端 0=清空、null=不动）。仅 update——create 发 0 会落 &0 触发 FK 违约。
-      if (!usesQuotaMode.value) req.account_id = 0
+      if (!usesLinkedAccount.value) req.account_id = 0
       await adminAPI.channelMonitor.update(target.id, req)
       appStore.showSuccess(t('admin.channelMonitor.updateSuccess'))
     } else {
@@ -875,3 +930,7 @@ async function handleSubmit() {
   }
 }
 </script>
+
+<style scoped>
+.editor-intro{display:flex;align-items:center;gap:12px;padding:16px;border:1px solid #d5eee5;background:linear-gradient(110deg,#edf9f4,#f0f5ff);border-radius:14px}.editor-intro-icon{width:40px;height:40px;display:flex;align-items:center;justify-content:center;background:white;color:#0d9488;border-radius:12px;flex-shrink:0}.editor-intro-icon svg{width:21px;height:21px}.editor-intro strong{font-size:15px}.editor-intro p{font-size:12px;color:#637a89;margin-top:4px;line-height:1.6}.private-badge{margin-left:auto;display:flex;align-items:center;gap:4px;white-space:nowrap;font-size:10px;color:#598074}.private-badge svg{width:12px;height:12px}.source-section{border:1px solid #e1e8ee;border-radius:14px;padding:16px}.source-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.source-option{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:6px;border:1px solid #dfe7ed;padding:13px;border-radius:11px;text-align:left;background:#fff}.source-option svg{width:18px;height:18px;color:#8091a2}.source-option strong{font-size:12px}.source-option small{font-size:10px;color:#738392;line-height:1.65}.source-option.selected{border-color:#3bb9a1;background:#f0faf6;box-shadow:0 0 0 1px #3bb9a1}.source-option.selected svg{color:#0f9480}.source-options:has(.create-official){grid-template-columns:repeat(3,minmax(0,1fr))}.source-hint{font-size:11px;line-height:1.75;color:#718294;margin-top:10px}.binding-warning{font-size:12px;line-height:1.8;border-radius:8px;background:#fff7e7;color:#ac7324;padding:10px;margin-top:10px}.editor-section-title{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;padding-top:4px}.editor-section-title span{font-size:10px;background:#e9f6f1;color:#16806c;border-radius:6px;padding:4px 6px}.connection-preview{display:flex;gap:12px;align-items:center;justify-content:space-between;border:1px solid #e2e9ef;border-radius:11px;padding:12px;margin-top:10px;background:#f7fafc}.connection-preview>div{min-width:0}.connection-preview span,.connection-preview small{display:block;color:#8292a1;font-size:10px}.connection-preview strong{display:block;font-size:12px;font-weight:500;margin:5px 0;overflow-wrap:anywhere}.connection-preview button{white-space:nowrap;font-size:11px}.private-editor>.input-label{margin-top:0}.dark .editor-intro{background:linear-gradient(110deg,#193834,#212e47);border-color:#315047}.dark .editor-intro-icon{background:#24473e;color:#71d6bc}.dark .editor-intro p{color:#a5b4c6}.dark .source-section,.dark .source-option{border-color:#344357}.dark .source-option{background:#1c2839}.dark .source-option.selected{border-color:#3bb9a1;background:#193d37}.dark .source-option small,.dark .source-hint{color:#a0afbf}.dark .editor-section-title span{background:#193d37;color:#71d6bc}.dark .connection-preview{background:#1b293b;border-color:#344357}.dark .binding-warning{background:#45371f;color:#f4c979}@media(max-width:640px){.source-options,.source-options:has(.create-official){grid-template-columns:1fr}.source-option{padding:12px 12px 12px 42px;gap:3px}.source-option svg{position:absolute;left:13px;top:14px}.editor-intro{flex-wrap:wrap}.private-badge{margin-left:52px}.connection-preview{align-items:flex-start;flex-direction:column}}
+</style>

@@ -60,6 +60,7 @@ export default {
     empty: { title: '没有可展示的数据', description: '尝试调整时间范围或筛选条件' },
     bucket: { minutes: '{count} 分钟粒度', hours: '{count} 小时粒度', days: '{count} 天粒度' },
     matrix: {
+      pendingData: '该区间数据更新中',
       title: '可用性趋势', description: '每行是一种渠道组合，每个色块代表一个统计区间；悬停查看明细', wheelZoom: '在色块上滚轮放大（区间变窄、色块变宽）', wheelZoomX: '在色块上滚轮放大（区间变窄、色块变宽）', dimension: '渠道维度', emptyTitle: '当前筛选窗口没有矩阵数据', legendAria: '健康分数图例', bad: '差', good: '好', healthyLegend: '健康 (≥80)', warningLegend: '需关注 (50–79)', criticalLegend: '异常 (<50)', unknownLegend: '无流量 / 样本不足', noTraffic: '该区间无流量', noTrafficAt: '{time} · 无流量', scoreLine: '健康分 {score}', resetZoom: '重置缩放'
     },
     chart: {
@@ -67,6 +68,7 @@ export default {
     },
     errorDetail: { http: 'HTTP {code}', upstream: '上游 {code}', noMessage: '无错误消息', empty: '仅展示分类占比（样本消息仅管理员可见）' },
     errorCategories: {
+      upstream_overloaded: '上游过载',
       content_policy: '内容策略', authentication: '认证失败', context_limit: '上下文超限', invalid_request: '请求格式', model_unsupported: '模型不支持', group_access: '分组权限', quota_or_balance: '额度或余额', account_pool_unavailable: '账号池不可用', rate_or_capacity: '限流或容量', timeout: '超时', transport_or_stream: '传输或流', upstream_forbidden: '上游拒绝', not_found: '资源不存在', client_cancelled: '客户端取消', upstream_5xx: '上游 5xx', internal: '内部错误', other: '其他'
     },
     rank: {
@@ -77,6 +79,12 @@ export default {
       unranked: '未上榜',
     },
     settings: {
+      siteTitle: '本站渠道状态 · V2 配置',
+      siteDescription: '仅控制客户看到的本站渠道状态；分组、模型、错误忽略和健康阈值不会同步到管理员真实调用。',
+      adminTitle: '管理员专用 V2 数据监控配置',
+      adminDescription: '仅控制管理员「真实调用」的本站监控统计；不影响客户渠道状态、上游主动探测或账号调度。',
+      siteEnableHint: '仅开关客户渠道状态的 V2 展示；不会关闭管理员真实调用统计。',
+      adminEnableHint: '仅开关管理员真实调用的 V2 展示；不会关闭客户渠道状态，也不会停止任何账号转发。',
       title: 'V2 数据监控配置',
       description:
         '配置被动用量汇总维度（平台 / 模型 / 分组）与刷新频率。健康色与明细在用户端 /monitor 以比例、RPM/TPM 展示，不暴露绝对请求量。',
@@ -95,6 +103,8 @@ export default {
       refreshTitle: '汇总频率',
       refreshHint: '影响矩阵时间粒度与刷新节奏',
       refreshAria: '汇总频率',
+      selectPlatform: '选择平台',
+      addPlatform: '添加平台',
       platformsTitle: '平台与模型',
       platformsHint: '留空 = 展示全部真实模型名；填写后仅名单内单独成行，其余归入「其他」',
       modelsPlaceholder: '留空=全部真实模型；或填写主流模型名单（其余归其他）',
@@ -109,7 +119,7 @@ export default {
         '勾选「忽略」的类别不计入错误率与健康分，仍在错误原因列表中以灰色显示并标记忽略。未匹配的错误归入「其他」。',
       ignoredSummary: '已忽略 {ignored} 类 · 计入错误率 {counted} 类',
       healthTitle: '健康阈值',
-      healthHint: '控制用户端色块和整体评分。默认阈值较宽松，避免少量错误或低缓存率立即显示异常。',
+      healthHint: '仅控制本配置对应页面的色块和评分，不会影响另一套监控，也不会自动暂停账号。',
       fields: {
         minimumSample: '最小样本数',
         warningError: '错误率关注 %',
@@ -130,12 +140,29 @@ export default {
         models: '模型列表留空时展示真实模型名，不会全部归入「其他」',
       },
     },
+    management: {
+      title: '监控管理',
+      sort: '排序',
+      model: '监控模型',
+      groups: '分组监控',
+      accounts: '账号监控',
+      empty: '没有已添加的监控',
+    },
     admin: {
+      privateDescription: '真实 V2 统计仅在此管理员页面展示，保留现有主动探测和用户端模式。',
+      upstreamTitle: '上游监控',
+      tabSite: '本站监控',
+      tabUpstream: '上游监控',
+      latestProbe: '最近探测',
+      accountList: '账号列表',
+      addUpstream: '添加上游',
+      adminOnly: '仅管理员',
+      tabLive: '真实调用',
       descriptionV1: '当前系统设置为 V1 主动探测：可管理监控项并立即检测；V2 聚合不会运行。',
       descriptionV2: '当前系统设置为 V2 被动监控：配置聚合维度；V1 主动探测不会运行。',
       tabAria: '监控管理',
       tabV2: 'V2 数据监控配置',
-      tabV1Active: 'V1 主动探测',
+      tabV1Active: '主动探测',
       tabV1History: 'V1 历史（当前模式未启用探测）',
     },
   },

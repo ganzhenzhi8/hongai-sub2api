@@ -1,0 +1,20 @@
+export default {
+  groupRoutingPolicy: {
+    management: 'Routing Management',
+    title: 'Smart routing', subtitle: 'Choose a routing objective for this group', mode: 'Operation',
+    original: 'Keep original routing', observe: 'Observe only · no routing changes', active: 'Enable routing', strategy: 'Group strategy',
+    reliability: 'Reliability first', reliabilityHint: 'Prefer recent reliability, then first-token latency, load and queues.',
+    latency: 'First-token speed first', latencyHint: 'Prefer faster healthy upstreams with available capacity.',
+    cost_balanced: 'Cost balanced', cost_balancedHint: 'Consider quality before upstream cost multipliers. Customer prices do not change.',
+    originalHint: 'Keep global scheduling and existing session affinity. Do not apply the new order to this group.',
+    observeHint: 'Keep actual routing and compute an alternative at candidate ranking. Sample comparisons in system logs. Do not simulate forced stateful migration.',
+    activeHint: 'Applies to new requests only. Degraded upstreams move to the end and may still be used if others have no capacity. This does not disable accounts.',
+    scope: 'Scope: compatible text routing in OpenAI groups. Image/video, compact and mandatory upstream affinity retain their dedicated paths.',
+    samples: 'Approximately two minutes of observations per account and upstream model. Sparse data is neutral with limited exploration. Statistics warm up again after restart.',
+    costScope: 'Cost is compared only for requests supporting upstream token costs; other requests use quality balancing.',
+    safety: 'Group access, model mapping, manual pauses, concurrency limits and per-user upstream restrictions remain in force.',
+    advancedOff: 'Global advanced scheduling is off. Only original routing can be saved until it is enabled.',
+    confirm: 'Enable the new order for this group only, without actively interrupting existing requests',
+    revision: 'Configuration revision', saved: 'Group routing policy saved', retry: 'Reload', loadingFailed: 'Loading failed. No policy was changed. Please retry.',
+  },
+}

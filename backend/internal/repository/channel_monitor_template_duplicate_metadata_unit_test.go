@@ -4,12 +4,14 @@ package repository
 
 import (
 	"context"
+	"regexp"
 	"testing"
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 
 	"entgo.io/ent/dialect"
@@ -40,10 +42,10 @@ func TestApplyChannelMonitorTemplatePreservesDuplicateOperationMetadataAtomicall
 			service.MonitorAPIModeResponses,
 		).
 		WillReturnResult(sqlmock.NewResult(0, 2))
-	mock.ExpectExec(`(?s)UPDATE channel_monitors\s+SET extra_headers = \$1::jsonb \|\| CASE\s+WHEN COALESCE\(extra_headers, '\{\}'::jsonb\) \? \(\$2::text\)\s+THEN jsonb_build_object\(\$2::text, COALESCE\(extra_headers, '\{\}'::jsonb\) -> \(\$2::text\)\)\s+ELSE '\{\}'::jsonb\s+END\s+WHERE template_id = \$3\s+AND id = ANY\(\$4\)\s+AND provider = \$5\s+AND api_mode = \$6`).
+	mock.ExpectExec(regexp.QuoteMeta(applyChannelMonitorTemplateHeadersSQL)).
 		WithArgs(
 			`{"User-Agent":"template-client"}`,
-			service.ChannelMonitorDuplicateOperationIDMetadataKey,
+			pq.Array([]string{service.ChannelMonitorDuplicateOperationIDMetadataKey, service.ChannelMonitorAdminOnlyMetadataKey, service.ChannelMonitorLocalAccountMetadataKey, service.ChannelMonitorBoundAtMetadataKey}),
 			templateID,
 			`{41,42}`,
 			service.MonitorProviderOpenAI,
@@ -73,10 +75,10 @@ func TestApplyChannelMonitorTemplateRollsBackWhenHeaderRowCountDiffers(t *testin
 	expectChannelMonitorTemplateForApply(mock, templateID)
 	mock.ExpectExec(`(?s)UPDATE "channel_monitors" SET .*WHERE `).
 		WillReturnResult(sqlmock.NewResult(0, 2))
-	mock.ExpectExec(`(?s)UPDATE channel_monitors\s+SET extra_headers = \$1::jsonb \|\| CASE.*jsonb_build_object\(\$2::text,.*WHERE template_id = \$3.*AND id = ANY\(\$4\)`).
+	mock.ExpectExec(regexp.QuoteMeta(applyChannelMonitorTemplateHeadersSQL)).
 		WithArgs(
 			`{"User-Agent":"template-client"}`,
-			service.ChannelMonitorDuplicateOperationIDMetadataKey,
+			pq.Array([]string{service.ChannelMonitorDuplicateOperationIDMetadataKey, service.ChannelMonitorAdminOnlyMetadataKey, service.ChannelMonitorLocalAccountMetadataKey, service.ChannelMonitorBoundAtMetadataKey}),
 			templateID,
 			`{41,42}`,
 			service.MonitorProviderOpenAI,

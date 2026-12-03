@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/rolling"
+
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"golang.org/x/mod/semver"
 )
@@ -211,6 +213,9 @@ func (s *UpdateService) applyReleaseAssets(ctx context.Context, releaseAssets []
 	if downloadURL == "" {
 		return fmt.Errorf("no compatible release found for %s/%s", runtime.GOOS, runtime.GOARCH)
 	}
+	if rolling.Enabled() && checksumURL == "" {
+		return fmt.Errorf("平滑更新要求发布包附带 checksums.txt")
+	}
 
 	// SECURITY: Validate download URL is from trusted domain
 	if err := validateDownloadURL(downloadURL); err != nil {
@@ -265,6 +270,9 @@ func (s *UpdateService) applyReleaseAssets(ctx context.Context, releaseAssets []
 	if err := os.Chmod(newBinaryPath, 0755); err != nil {
 		return fmt.Errorf("chmod failed: %w", err)
 	}
+	if rolling.Enabled() {
+		return rolling.StageRelease(ctx, newBinaryPath)
+	}
 
 	// Atomic replacement using rename pattern:
 	// 1. Rename current -> backup (atomic on Unix)
@@ -308,6 +316,9 @@ func (s *UpdateService) Rollback() error {
 	backupFile := exePath + ".backup"
 	if _, err := os.Stat(backupFile); os.IsNotExist(err) {
 		return fmt.Errorf("no backup found")
+	}
+	if rolling.Enabled() {
+		return rolling.StageRelease(context.Background(), backupFile)
 	}
 
 	// Replace current with backup
@@ -732,6 +743,9 @@ func canonicalVersion(value string) string {
 
 func parseVersion(v string) [3]int {
 	v = strings.TrimPrefix(v, "v")
+	if idx := strings.IndexByte(v, '-'); idx != -1 {
+		v = v[:idx]
+	}
 	parts := strings.Split(v, ".")
 	result := [3]int{0, 0, 0}
 	for i := 0; i < len(parts) && i < 3; i++ {
