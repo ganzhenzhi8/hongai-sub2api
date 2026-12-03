@@ -60,7 +60,7 @@ export interface PlazaModel {
   /** 以下字段由前端按 hongai 分组补充，后端不返回。 */
   /** 'CNY'：价格按人民币（¥）展示（hongai 站内 1 元 = 1 美元额度）。 */
   hongai_display_currency?: 'CNY'
-  /** DeepSeek 官方峰谷价：分时时段行即高峰，官方价随时段倍率一起乘。 */
+  /** DeepSeek 峰谷价：模型配了倍率 > 1 的时段时为 true，基础行标「低谷」、加价时段行标「高峰」并按官方高峰价展示。 */
   hongai_deepseek_peak?: boolean
   /** 按次计费工具的官方价文案（如 deepseek-search）。 */
   hongai_official_request_price?: string
@@ -118,6 +118,22 @@ type HongaiCnyCatalog = Record<string, { rows: HongaiCnyCatalogRow[] } | undefin
  */
 export const HONGAI_DEEPSEEK_CNY_GROUP_IDS: readonly number[] = [68, 72]
 
+/** DeepSeek 官方人民币价（元 / 百万 token）。Pro / Flash 以外的模型不展示官方价。 */
+const HONGAI_DEEPSEEK_OFFICIAL_CNY = {
+  pro: { input: 4.5, output: 13.5, read: 0.15 },
+  flash: { input: 1, output: 4, read: 0.02 }
+} as const
+
+/** DeepSeek 官方高峰价相对低谷价的倍数；与站内计费的时段倍率无关。 */
+export const HONGAI_DEEPSEEK_OFFICIAL_PEAK_MULTIPLIER = 2
+
+/** 按模型名认 DeepSeek 型号：deepseek-v4-pro、deepseek-v4.1-pro-1017 都算 Pro。 */
+function deepseekOfficialTier(name: string): keyof typeof HONGAI_DEEPSEEK_OFFICIAL_CNY | null {
+  if (/-pro(?:-|$)/.test(name)) return 'pro'
+  if (/flash/.test(name)) return 'flash'
+  return null
+}
+
 /** 按人民币目录（hongaiOfficialCnyPricing.json）补官方价的分组。 */
 export const HONGAI_CATALOG_CNY_GROUP_IDS: readonly number[] = [22, 66, 67]
 
@@ -159,16 +175,15 @@ function applyHongaiGroupDisplay(group: ModelPlazaGroup): ModelPlazaGroup {
       models: group.models.map((model) => {
         const name = model.name.toLowerCase()
         const isTool = name === 'deepseek-search' || name === 'deepseek-fetch'
+        const tier = isTool ? null : deepseekOfficialTier(name)
+        // 只有配了加价时段（倍率 > 1）的模型才分「低谷 / 高峰」两行展示。
+        const hasPeak = !isTool && (model.time_pricing?.periods ?? []).some((p) => p.multiplier > 1)
         return {
           ...model,
           hongai_display_currency: 'CNY',
-          hongai_deepseek_peak: !isTool,
+          hongai_deepseek_peak: hasPeak,
           hongai_official_request_price: isTool ? '¥0.005/次' : undefined,
-          official_pricing: isTool
-            ? null
-            : toOfficialPricing(
-                name.includes('v4-pro') ? { input: 4.5, output: 13.5, read: 0.15 } : { input: 1, output: 4, read: 0.02 }
-              )
+          official_pricing: tier ? toOfficialPricing(HONGAI_DEEPSEEK_OFFICIAL_CNY[tier]) : null
         }
       })
     }

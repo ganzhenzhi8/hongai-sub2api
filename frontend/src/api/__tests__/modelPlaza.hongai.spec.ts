@@ -26,6 +26,19 @@ function model(name: string): PlazaModel {
   }
 }
 
+const peakHours: PlazaModel['time_pricing'] = {
+  timezone: 'Asia/Shanghai',
+  weekdays_only: true,
+  periods: [
+    { start_time: '09:00', end_time: '12:00', multiplier: 2 },
+    { start_time: '14:00', end_time: '18:00', multiplier: 2 }
+  ]
+}
+
+function peakModel(name: string): PlazaModel {
+  return { ...model(name), time_pricing: peakHours }
+}
+
 function group(id: number, models: PlazaModel[]): ModelPlazaGroup {
   return {
     id,
@@ -64,7 +77,7 @@ describe('hongai model plaza RMB display', () => {
 
   it.each([68, 72])('shows group %i in CNY with DeepSeek RMB list prices', (id) => {
     const [pro, flash, search, fetch] = display(
-      group(id, [model('deepseek-v4-pro'), model('deepseek-v4-flash'), model('deepseek-search'), model('DeepSeek-Fetch')])
+      group(id, [peakModel('deepseek-v4-pro'), peakModel('deepseek-v4-flash'), model('deepseek-search'), model('DeepSeek-Fetch')])
     ).models
 
     expect(pro).toMatchObject({ hongai_display_currency: 'CNY', hongai_deepseek_peak: true })
@@ -85,6 +98,39 @@ describe('hongai model plaza RMB display', () => {
         official_pricing: null
       })
     }
+  })
+
+  it('recognises newer Pro names and leaves unknown DeepSeek models without an official price', () => {
+    const [v41pro, pro1017, flash1017, other] = display(
+      group(72, [
+        peakModel('deepseek-v4.1-pro'),
+        peakModel('deepseek-v4-pro-1017'),
+        peakModel('deepseek-v4.1-flash-1017'),
+        peakModel('deepseek-v4-vision')
+      ])
+    ).models
+
+    for (const pro of [v41pro, pro1017]) {
+      expect(pro.official_pricing?.input_price).toBeCloseTo(4.5e-6)
+      expect(pro.official_pricing?.output_price).toBeCloseTo(13.5e-6)
+    }
+    expect(flash1017.official_pricing?.input_price).toBeCloseTo(1e-6)
+    expect(other).toMatchObject({ hongai_display_currency: 'CNY', official_pricing: null })
+  })
+
+  it('only splits off-peak / peak when the model has a surcharge period', () => {
+    const discountOnly: PlazaModel = {
+      ...model('deepseek-v4-flash'),
+      time_pricing: { timezone: 'Asia/Shanghai', periods: [{ start_time: '00:30', end_time: '08:30', multiplier: 0.5 }] }
+    }
+    const [plain, discounted, peak] = display(
+      group(68, [model('deepseek-v4-pro'), discountOnly, peakModel('deepseek-v4.1-flash')])
+    ).models
+
+    expect(plain.hongai_deepseek_peak).toBe(false)
+    expect(plain.official_pricing?.input_price).toBeCloseTo(4.5e-6)
+    expect(discounted.hongai_deepseek_peak).toBe(false)
+    expect(peak.hongai_deepseek_peak).toBe(true)
   })
 
   it('fills RMB catalog prices for groups 22/66/67 and hides listed models', () => {

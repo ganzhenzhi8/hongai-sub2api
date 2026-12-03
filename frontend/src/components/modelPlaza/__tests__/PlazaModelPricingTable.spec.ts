@@ -849,6 +849,38 @@ describe('PlazaModelPricingTable hongai 人民币展示', () => {
     expect(peak[5].text()).toContain('¥27.00')
   })
 
+  it('官方高峰价按 DeepSeek 官方倍数算，不跟站内时段倍率走；打折时段标「优惠」', () => {
+    const m = tokenModel({
+      ...deepseekCnyModel(),
+      time_pricing: {
+        timezone: 'Asia/Shanghai',
+        periods: [
+          { start_time: '00:30', end_time: '08:30', multiplier: 0.5 },
+          { start_time: '09:00', end_time: '12:00', multiplier: 1.5 }
+        ]
+      }
+    })
+    const trs = mountTable([m], 0.33).findAll('tbody tr')
+    expect(trs).toHaveLength(3)
+
+    const discount = trs[1].findAll('td')
+    expect(discount[0].text()).toContain('deepseek-v4-pro · 优惠')
+    expect(discount[4].text()).toContain('¥4.50')
+
+    const peak = trs[2].findAll('td')
+    expect(peak[0].text()).toContain('deepseek-v4-pro · 高峰')
+    expect(peak[4].text()).toContain('¥9.00')
+    expect(peak[5].text()).toContain('¥27.00')
+  })
+
+  it('没有峰谷价的模型不加「低谷」标注', () => {
+    const m = tokenModel({ ...deepseekCnyModel(), hongai_deepseek_peak: false, time_pricing: undefined })
+    const trs = mountTable([m], 0.33).findAll('tbody tr')
+    expect(trs).toHaveLength(1)
+    expect(trs[0].findAll('td')[0].text()).not.toContain('低谷')
+    expect(trs[0].findAll('td')[0].text()).toContain('deepseek-v4-pro')
+  })
+
   it('按次工具展示官方按次价文案', () => {
     const tool = tokenModel({
       name: 'deepseek-search',

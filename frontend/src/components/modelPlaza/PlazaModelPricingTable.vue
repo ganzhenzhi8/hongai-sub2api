@@ -58,7 +58,7 @@
       </thead>
       <tbody>
         <tr
-          v-for="{ model: m, period, key, officialFactor } in rows"
+          v-for="{ model: m, period, key, officialFactor, peakLabel } in rows"
           :key="key"
           class="border-b border-gray-100 transition-colors last:border-b-0 hover:bg-gray-50/70 dark:border-dark-800 dark:hover:bg-dark-800/50"
         >
@@ -66,9 +66,7 @@
           <td class="border-r border-gray-100 py-2.5 pl-5 pr-4 align-middle dark:border-dark-700/60">
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="inline-flex min-w-0 items-center gap-1">
-                <span class="min-w-0 break-words font-medium text-gray-900 dark:text-white">{{ m.name }}{{
-                  m.hongai_deepseek_peak ? (period ? ' · 高峰' : ' · 低谷') : ''
-                }}</span>
+                <span class="min-w-0 break-words font-medium text-gray-900 dark:text-white">{{ m.name }}{{ peakLabel }}</span>
                 <button
                   type="button"
                   class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-dark-300 dark:hover:bg-dark-700 dark:hover:text-primary-400"
@@ -349,7 +347,7 @@ import {
   REASONING_EFFORT_LEVELS,
   type BillingMode
 } from '@/constants/channel'
-import type { PlazaModel, PlazaTimePricingPeriod } from '@/api/modelPlaza'
+import { HONGAI_DEEPSEEK_OFFICIAL_PEAK_MULTIPLIER, type PlazaModel, type PlazaTimePricingPeriod } from '@/api/modelPlaza'
 import type { UserPricingInterval } from '@/api/channels'
 
 function reasoningEffortMultipliers(model: PlazaModel): [string, number][] {
@@ -447,17 +445,32 @@ interface PlazaRow {
   model: PlazaModel
   period: PlazaTimePricingPeriod | null
   key: string
-  /** 官方价乘数：DeepSeek 峰谷价的高峰行随时段倍率一起乘，其余为 1。 */
+  /** 官方价乘数：DeepSeek 峰谷价的高峰行按官方高峰倍数乘，其余为 1。 */
   officialFactor: number
+  /** DeepSeek 峰谷价行在模型名后的标注（「 · 低谷」等），其余为空。 */
+  peakLabel: string
+}
+
+/** DeepSeek 峰谷价时段行：加价时段是高峰，打折时段（倍率 < 1）是优惠。 */
+function deepseekPeriodLabel(p: PlazaTimePricingPeriod): string {
+  return p.multiplier > 1 ? ' · 高峰' : ' · 优惠'
 }
 
 const rows = computed<PlazaRow[]>(() =>
   sortedModels.value.flatMap((m) => {
-    const base: PlazaRow = { model: m, period: null, key: `${m.platform}:${m.name}`, officialFactor: 1 }
+    const peak = m.hongai_deepseek_peak === true
+    const base: PlazaRow = {
+      model: m,
+      period: null,
+      key: `${m.platform}:${m.name}`,
+      officialFactor: 1,
+      peakLabel: peak ? ' · 低谷' : ''
+    }
     const periodRows = timePeriods(m).map<PlazaRow>((p, idx) => ({
       model: m,
       period: p,
-      officialFactor: m.hongai_deepseek_peak ? p.multiplier : 1,
+      officialFactor: peak && p.multiplier > 1 ? HONGAI_DEEPSEEK_OFFICIAL_PEAK_MULTIPLIER : 1,
+      peakLabel: peak ? deepseekPeriodLabel(p) : '',
       key: `${m.platform}:${m.name}:${idx}`
     }))
     return [base, ...periodRows]
