@@ -806,3 +806,59 @@ describe('PlazaModelPricingTable 分时计价', () => {
     expect(wrapper.find('[title*="modelPlaza.table.timePricingRowHint"]').exists()).toBe(false)
   })
 })
+
+describe('PlazaModelPricingTable hongai 人民币展示', () => {
+  function deepseekCnyModel() {
+    return tokenModel({
+      name: 'deepseek-v4-pro',
+      platform: 'deepseek',
+      hongai_display_currency: 'CNY',
+      hongai_deepseek_peak: true,
+      official_pricing: { input_price: 4.5e-6, output_price: 13.5e-6, cache_write_price: null, cache_read_price: 0.15e-6 },
+      time_pricing: {
+        timezone: 'Asia/Shanghai',
+        periods: [
+          { start_time: '09:00', end_time: '12:00', multiplier: 2 },
+          { start_time: '14:00', end_time: '18:00', multiplier: 2 }
+        ]
+      }
+    })
+  }
+
+  it('用 ¥ 展示单位和价格，同倍率的高峰时段合并成一行，官方价在高峰行随倍率翻倍', () => {
+    const wrapper = mountTable([deepseekCnyModel()], 0.33)
+    const header = wrapper.find('thead').text()
+    expect(header).toContain('¥ / 百万 Token')
+    expect(header).not.toContain('modelPlaza.table.unitPerMillion')
+
+    const trs = wrapper.findAll('tbody tr')
+    expect(trs).toHaveLength(2)
+
+    const offPeak = trs[0].findAll('td')
+    expect(offPeak[0].text()).toContain('deepseek-v4-pro · 低谷')
+    expect(offPeak[1].text()).toContain('¥0.99')
+    expect(offPeak[1].text()).not.toContain('$')
+    expect(offPeak[4].text()).toContain('¥4.50')
+    expect(offPeak[5].text()).toContain('¥13.50')
+
+    const peak = trs[1].findAll('td')
+    expect(peak[0].text()).toContain('deepseek-v4-pro · 高峰')
+    expect(peak[0].text()).toContain('09:00–12:00、14:00–18:00')
+    expect(peak[1].text()).toContain('¥1.98')
+    expect(peak[4].text()).toContain('¥9.00')
+    expect(peak[5].text()).toContain('¥27.00')
+  })
+
+  it('按次工具展示官方按次价文案', () => {
+    const tool = tokenModel({
+      name: 'deepseek-search',
+      hongai_display_currency: 'CNY',
+      hongai_deepseek_peak: false,
+      hongai_official_request_price: '¥0.005/次',
+      official_pricing: null
+    })
+    const cells = mountTable([tool], 0.33).findAll('tbody tr')[0].findAll('td')
+    expect(cells[0].text()).toBe('deepseek-search')
+    expect(cells[4].text()).toBe('¥0.005/次')
+  })
+})

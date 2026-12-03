@@ -112,6 +112,15 @@ interface HongaiCnyCatalogRow {
 
 type HongaiCnyCatalog = Record<string, { rows: HongaiCnyCatalogRow[] } | undefined>
 
+/**
+ * DeepSeek 官方 key 渠道（渠道 9）上的分组：68「伪官key」、72「DeepSeek 真官key」。
+ * 按 DeepSeek 人民币官方价展示，分时时段行按高峰处理。新增同类分组时加到这里。
+ */
+export const HONGAI_DEEPSEEK_CNY_GROUP_IDS: readonly number[] = [68, 72]
+
+/** 按人民币目录（hongaiOfficialCnyPricing.json）补官方价的分组。 */
+export const HONGAI_CATALOG_CNY_GROUP_IDS: readonly number[] = [22, 66, 67]
+
 /** 这些模型在人民币目录分组里不展示。 */
 const HONGAI_HIDDEN_MODELS = new Set([
   'deepseek-v4-falsh-0731',
@@ -140,11 +149,11 @@ function toOfficialPricing(row: Partial<HongaiCnyCatalogRow>): PlazaOfficialPric
 
 /**
  * hongai 是 1 元 = 1 美元额度的站：下列分组的价格按 ¥ 展示，官方参考价换成人民币官方价。
- * - 68：DeepSeek 官方 key，官方价为 DeepSeek 人民币价，分时时段行按高峰处理；
- * - 22 / 66 / 67：按人民币目录（hongaiOfficialCnyPricing.json）补官方价。
+ * - HONGAI_DEEPSEEK_CNY_GROUP_IDS：官方价为 DeepSeek 人民币价，分时时段行按高峰处理；
+ * - HONGAI_CATALOG_CNY_GROUP_IDS：按人民币目录补官方价。
  */
 function applyHongaiGroupDisplay(group: ModelPlazaGroup): ModelPlazaGroup {
-  if (group.id === 68) {
+  if (HONGAI_DEEPSEEK_CNY_GROUP_IDS.includes(group.id)) {
     return {
       ...group,
       models: group.models.map((model) => {
@@ -164,7 +173,7 @@ function applyHongaiGroupDisplay(group: ModelPlazaGroup): ModelPlazaGroup {
       })
     }
   }
-  if (![22, 66, 67].includes(group.id)) return group
+  if (!HONGAI_CATALOG_CNY_GROUP_IDS.includes(group.id)) return group
   return {
     ...group,
     models: group.models
